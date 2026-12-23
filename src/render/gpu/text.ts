@@ -5,16 +5,11 @@
  * skin-agnostic module rather than in either skin's art file.
  */
 
-// The playfield's HUD uses a rounded display face where available, and a
-// squared technical face for panel labels; each degrades to system fallbacks.
-const ROUND_FONT = '"Arial Rounded MT Bold", "Segoe UI", "Chakra Petch", system-ui, sans-serif';
-const SQUARE_FONT = '"Chakra Petch", "Segoe UI", system-ui, sans-serif';
+// The playfield's HUD uses a rounded display face where available.
+const ROUND_FONT = '"Arial Rounded MT Bold", "Segoe UI", system-ui, sans-serif';
 
 export function roundFont(px: number): string {
   return `900 ${px}px ${ROUND_FONT}`;
-}
-export function squareFont(w: number, px: number): string {
-  return `${w} ${px}px ${SQUARE_FONT}`;
 }
 
 /** Arrow border / interior black — the shared outline ink for baked glyphs. */
@@ -28,8 +23,13 @@ let measurer: CanvasRenderingContext2D | null | undefined;
 // when real web fonts arrive, so widths measured against fallback fonts before
 // load can't persist stale (the skins likewise rebake their sprites then).
 const widthCache = new Map<string, number>();
-if (typeof document !== 'undefined' && document.fonts?.ready) {
-  document.fonts.ready.then(() => widthCache.clear()).catch(() => undefined);
+
+/** Loads the web font the Simply Love skin draws with. Only canvases use it, so
+ *  no page text pulls it in; sprites baked before this resolves must rebake. */
+export async function loadFieldFonts(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  await document.fonts.load('700 20px "Space Grotesk"').catch(() => undefined);
+  widthCache.clear();
 }
 export function measureWidth(font: string, text: string): number | null {
   const key = `${font} ${text}`;

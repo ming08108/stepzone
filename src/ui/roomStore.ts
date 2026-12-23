@@ -151,7 +151,7 @@ export function currentRoom(): RoomPeer | null {
 /** Detach handlers, drop the peer + its channels, and clear all room state —
  *  WITHOUT touching the UI state. Shared by leaveRoom (→ idle) and the host
  *  handoff (→ reconnecting). Detaching onClosed first keeps a channel's async
- *  close from painting a "CONNECTION LOST" error over a deliberate teardown. */
+ *  close from painting a "connection lost" error over a deliberate teardown. */
 function teardownRoom(): void {
   hosted?.close();
   hosted = null;
@@ -235,10 +235,13 @@ export function dismissRoomError(): void {
 /** Open a room (no song needed — pick one whenever). Resolves once hosting. */
 export async function hostRoom(): Promise<void> {
   if (state.k === 'busy' || currentRoom()) return;
-  setState({ k: 'busy', message: 'CREATING ROOM…' });
+  setState({ k: 'busy', message: 'Opening a room…' });
   const channel = await createRoomChannel(getIdentity().name);
   if (!channel) {
-    setState({ k: 'error', message: 'MULTIPLAYER UNAVAILABLE (SERVER OFFLINE?)' });
+    setState({
+      k: 'error',
+      message: 'Multiplayer is unavailable right now. Try again in a minute.',
+    });
     return;
   }
   const host = new RoomHost(channel.code, { name: getIdentity().name });
@@ -319,13 +322,13 @@ async function serveSongTransfer(host: RoomHost, guestId: number): Promise<void>
   const simFile = entry ? findSimfile(entry.files) : undefined;
   const audioFile = entry ? findAudioFile(entry.files, entry.song) : undefined;
   if (!entry || !simFile || !audioFile || !conn) {
-    host.sendFileErr(guestId, 'HOST CANNOT SHARE THIS SONG');
+    host.sendFileErr(guestId, 'The host can’t share this song.');
     return;
   }
   try {
     const [simfile, audio] = await Promise.all([simFile.text(), audioFile.arrayBuffer()]);
     if (simfile.length > MAX_SIMFILE_CHARS || audio.byteLength > MAX_AUDIO_BYTES) {
-      host.sendFileErr(guestId, 'SONG TOO LARGE TO SHARE');
+      host.sendFileErr(guestId, 'This song is too large to share.');
       return;
     }
     // Background art rides along when it fits; oversized is omitted, not fatal.
@@ -340,7 +343,7 @@ async function serveSongTransfer(host: RoomHost, guestId: number): Promise<void>
     if (bg) await sendBinaryChunks(conn.channel, bg);
     host.sendFileDone(guestId);
   } catch {
-    host.sendFileErr(guestId, 'TRANSFER FAILED ON THE HOST');
+    host.sendFileErr(guestId, 'The transfer failed on the host’s side.');
   }
 }
 
@@ -366,12 +369,12 @@ function wireGuest(guest: RoomGuest, conn: VersusConnection): void {
   guest.onClosed = (reason) => {
     const message =
       reason === 'host-left'
-        ? 'THE HOST CLOSED THE ROOM'
+        ? 'The host closed the room.'
         : reason === 'full'
-          ? 'ROOM IS FULL'
+          ? 'That room is full.'
           : reason === 'version'
-            ? 'VERSION MISMATCH — RELOAD FOR THE LATEST BUILD'
-            : 'CONNECTION LOST';
+            ? 'The host has a different version. Reload the page to update.'
+            : 'The connection was lost.';
     leaveRoom();
     setState({ k: 'error', message });
   };
@@ -380,10 +383,13 @@ function wireGuest(guest: RoomGuest, conn: VersusConnection): void {
 /** Join a room by arrow code. Resolves true once in the room. */
 export async function joinRoomByCode(code: string): Promise<boolean> {
   if (currentRoom()) return false;
-  setState({ k: 'busy', message: 'CONNECTING…' });
+  setState({ k: 'busy', message: 'Looking for the room…' });
   const conn = await joinRoomChannel(code, getIdentity().name);
   if (!conn) {
-    setState({ k: 'error', message: 'COULD NOT CONNECT (ROOM GONE, OR NAT BLOCKED)' });
+    setState({
+      k: 'error',
+      message: 'Couldn’t connect. The room may be gone, or a network is blocking it.',
+    });
     return false;
   }
   const guest = new RoomGuest(
@@ -443,7 +449,7 @@ async function followSong(guest: RoomGuest, songRef: VersusSongRef | null): Prom
     setFollow({ k: 'none' });
     return;
   }
-  setFollow({ k: 'resolving', message: 'FINDING YOUR COPY OF THE SONG…' });
+  setFollow({ k: 'resolving', message: 'Looking for the song in your library' });
   let local = findSongByAnyHash(libraryState().entries, songRef.charts);
   if (!local) {
     // Not among the PARSED songs — but the library may already hold it as an
@@ -464,16 +470,16 @@ async function followSong(guest: RoomGuest, songRef: VersusSongRef | null): Prom
     const got = await requestSongTransfer(guest, (received, total) =>
       setFollow({
         k: 'resolving',
-        message: `DOWNLOADING THE SONG FROM THE HOST…`,
+        message: 'Downloading the song from the host',
         progress: total > 0 ? received / total : 0,
       }),
     );
     if (token !== followToken) return; // a newer broadcast superseded us
     if (!got) {
-      setFollow({ k: 'error', message: 'SONG TRANSFER FAILED (HOST CANNOT SHARE IT)' });
+      setFollow({ k: 'error', message: 'the host can’t share it.' });
       return;
     }
-    setFollow({ k: 'resolving', message: 'ADDING THE SONG TO YOUR LIBRARY…' });
+    setFollow({ k: 'resolving', message: 'Adding the song to your library' });
     const dir = `Room Received/${songRef.title.replace(/[/\\]/g, '-')}`;
     const at = (name: string, content: BlobPart) => {
       const f = new File([content], name);
@@ -486,11 +492,11 @@ async function followSong(guest: RoomGuest, songRef: VersusSongRef | null): Prom
     if (token !== followToken) return;
     local = findSongByAnyHash(libraryState().entries, songRef.charts);
     if (!local) {
-      setFollow({ k: 'error', message: 'TRANSFERRED SONG DID NOT MATCH (DIFFERENT REVISION?)' });
+      setFollow({ k: 'error', message: 'the copy that arrived doesn’t match the host’s.' });
       return;
     }
   }
-  setFollow({ k: 'resolving', message: 'LOADING SONG…' });
+  setFollow({ k: 'resolving', message: 'Loading the song' });
   try {
     const entry = await ensureLoaded(local.entry);
     const audio = await readSongAudio(entry);
@@ -501,7 +507,7 @@ async function followSong(guest: RoomGuest, songRef: VersusSongRef | null): Prom
       req: { song: entry.song, chart: local.chart, encodedAudio: audio, backgroundFile: bg, entry },
     });
   } catch {
-    if (token === followToken) setFollow({ k: 'error', message: 'SONG FAILED TO LOAD' });
+    if (token === followToken) setFollow({ k: 'error', message: 'it failed to load.' });
   }
 }
 

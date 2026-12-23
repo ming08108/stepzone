@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Button } from './kit';
 
 interface Props {
   children: ReactNode;
@@ -29,39 +30,14 @@ export class ErrorBoundary extends Component<Props, State> {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '1rem',
-          padding: '1.5rem',
-          background: '#050506',
-          color: '#ddd',
-          fontFamily: 'monospace',
-          textAlign: 'center',
-        }}
-      >
-        <div style={{ fontSize: '1.125rem' }}>Something went wrong.</div>
-        <div style={{ color: '#f77', maxWidth: '80ch', whiteSpace: 'pre-wrap' }}>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-5 p-6 text-center text-[20px]">
+        <div className="heavy text-[40px]">Something went wrong</div>
+        <div className="max-w-[80ch] whitespace-pre-wrap text-warn">
           {error.message || String(error)}
         </div>
-        <button
-          onClick={() => location.reload()}
-          style={{
-            background: '#1a1a1a',
-            color: '#ddd',
-            border: '1px solid #555',
-            borderRadius: '4px',
-            padding: '0.5rem 1rem',
-            font: 'inherit',
-            cursor: 'pointer',
-          }}
-        >
-          Reload (back to song select)
-        </button>
+        <Button primary onClick={() => location.reload()}>
+          Reload
+        </Button>
       </div>
     );
   }

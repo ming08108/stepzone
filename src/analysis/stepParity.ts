@@ -1163,11 +1163,6 @@ function classify(rows: Row[], layout: StageLayout): TechCounts {
   return t;
 }
 
-/** Whether tech counts are modelled for this steps-type. */
-export function techSupported(stepsType: string): boolean {
-  return layoutFor(stepsType) !== null;
-}
-
 /** Compute ITGmania-exact tech counts for a chart, or null if unsupported. */
 export function computeTechCounts(
   nd: NoteData,

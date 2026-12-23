@@ -10,7 +10,7 @@ import type { ChartScore } from '../app/scores';
 import { songKey } from '../app/favorites';
 import { difficultyToString } from '../song/difficulty';
 import { Song } from '../song/song';
-import { songBpmRange, type LibraryEntry } from '../io/songFiles';
+import { entryDir, entryUid, songBpmRange, type LibraryEntry } from '../io/songFiles';
 import type { CatalogSong } from '../io/localFolder';
 import { bestChartsPerSlot, difficultySlot } from './difficultyUi';
 
@@ -25,8 +25,14 @@ export const NO_BESTS: Bests = [null, null, null, null, null];
 
 export interface SongVM {
   entry: LibraryEntry;
-  /** Favorites/stats key (app/favorites songKey). */
+  /** Library-unique identity — React keys and the selection use this. */
+  uid: string;
+  /** Favorites/stats key (app/favorites songKey) — shared by same-named songs. */
   key: string;
+  /** Favorites key for THIS copy, telling same-named songs apart. */
+  copyKey: string;
+  /** Another song in the library has the same title and artist. */
+  twin: boolean;
   title: string;
   artist: string;
   pack: string;
@@ -56,11 +62,7 @@ export function bpmText(entry: LibraryEntry): { text: string; sort: number } {
   return { text: lo === hi ? String(hi) : `${lo}–${hi}`, sort: hi };
 }
 
-/** The song folder (webkitRelativePath dir) an entry's files live in. */
-export function entryDir(e: LibraryEntry): string {
-  const p = e.files[0]?.webkitRelativePath ?? '';
-  return p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
-}
+export { entryDir };
 
 /** A lightweight row from a cached catalog — real files load on demand. */
 export function entryFromCatalog(sourceId: string, c: CatalogSong): LibraryEntry {
@@ -78,15 +80,6 @@ export function entryFromCatalog(sourceId: string, c: CatalogSong): LibraryEntry
     levels: c.levels,
     lazyDir: c.dir,
   };
-}
-
-export function initials(title: string): string {
-  return title
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0] ?? '')
-    .join('')
-    .toUpperCase();
 }
 
 /**
@@ -109,49 +102,192 @@ export function buildBestsBySong(scores: Record<string, ChartScore>): Map<string
   return m;
 }
 
-/** Build the per-row view models from library entries + scores/plays. */
+/**
+ * Best scores for same-named songs, which buildBestsBySong lumps together: the
+ * record's meter tells an old-pack 8 from a remake's 11. Keyed by
+ * `songKey␟slot␟meter`.
+ */
+export function buildBestsByMeter(scores: Record<string, ChartScore>): Map<string, SlotBest> {
+  const m = new Map<string, SlotBest>();
+  for (const s of Object.values(scores)) {
+    const slot = difficultySlot(difficultyToString(s.difficulty));
+    const k = `${songKey(s.title, s.artist)}␟${slot}␟${s.meter}`;
+    const prev = m.get(k);
+    if (!prev || s.percent > prev.percent) {
+      m.set(k, { percent: s.percent, grade: s.grade, failed: s.failed });
+    }
+  }
+  return m;
+}
+
+/** Play-count key for a library copy (see SongVM.copyKey). */
+export const copyKeyOf = (e: LibraryEntry): string => entryFacts(e).copyKey;
+
+/** The part of a row that depends only on its entry. */
+type EntryFacts = Omit<SongVM, 'twin' | 'bests' | 'plays'>;
+
+// Entries are immutable (a lazy load swaps in a new object), so their facts are
+// computed once. Opening one catalog row re-commits the whole library; without
+// this every cursor settle re-derived BPMs and levels for thousands of songs.
+const factsCache = new WeakMap<LibraryEntry, EntryFacts>();
+
+function entryFacts(e: LibraryEntry): EntryFacts {
+  const hit = factsCache.get(e);
+  if (hit) return hit;
+  const b = bpmText(e);
+  const title = e.song.displayFullTitle || e.sourceName;
+  const key = songKey(title, e.song.artist);
+  const pack = e.pack ?? '';
+  const folder = (e.lazyDir || entryDir(e)).split('/').pop() || e.sourceName;
+  const facts: EntryFacts = {
+    entry: e,
+    uid: entryUid(e),
+    key,
+    copyKey: `${key}␟${pack}␟${folder}`,
+    title,
+    artist: e.song.artist,
+    pack,
+    bpm: b.text,
+    bpmSort: b.sort,
+    // Catalog rows carry cached levels until their simfile is parsed.
+    levels: e.levels && e.song.charts.length === 0 ? e.levels : deriveLevels(e.song),
+  };
+  factsCache.set(e, facts);
+  return facts;
+}
+
+/**
+ * Build the per-row view models from library entries + scores/plays. The same
+ * song folder reached through two overlapping sources (a Songs folder plus one
+ * of its packs) is listed once.
+ */
 export function toSongVMs(
   entries: readonly LibraryEntry[],
   bestsBySong: Map<string, Bests>,
   songPlays: Record<string, number>,
+  bestsByMeter?: Map<string, SlotBest>,
 ): SongVM[] {
-  return entries.map((e) => {
-    const b = bpmText(e);
-    const title = e.song.displayFullTitle || e.sourceName;
-    const key = songKey(title, e.song.artist);
+  const seen = new Map<string, string | undefined>();
+  const count = new Map<string, number>();
+  const facts: EntryFacts[] = [];
+  for (const e of entries) {
+    const f = entryFacts(e);
+    const print = `${f.copyKey}␟${f.bpm}␟${f.levels.join()}`;
+    if (seen.has(print) && seen.get(print) !== e.sourceId) continue;
+    seen.set(print, e.sourceId);
+    count.set(f.key, (count.get(f.key) ?? 0) + 1);
+    facts.push(f);
+  }
+  return facts.map((f) => {
+    const twin = (count.get(f.key) ?? 0) > 1;
     return {
-      entry: e,
-      key,
-      title,
-      artist: e.song.artist,
-      pack: e.pack ?? '',
-      bpm: b.text,
-      bpmSort: b.sort,
-      // Catalog rows carry cached levels until their simfile is parsed.
-      levels: e.levels && e.song.charts.length === 0 ? e.levels : deriveLevels(e.song),
-      bests: bestsBySong.get(key) ?? NO_BESTS,
-      plays: songPlays[key] ?? 0,
+      ...f,
+      twin,
+      bests:
+        twin && bestsByMeter
+          ? f.levels.map((lv, i) =>
+              lv == null ? null : (bestsByMeter.get(`${f.key}␟${i}␟${lv}`) ?? null),
+            )
+          : (bestsBySong.get(f.key) ?? NO_BESTS),
+      plays: (twin ? songPlays[f.copyKey] : songPlays[f.key]) ?? 0,
     };
   });
+}
+
+/* ── favorites ───────────────────────────────────────────────────────────── */
+
+/** Favorited, either by name (how unique songs are stored) or as this copy. */
+export function isFavorite(vm: SongVM, favs: ReadonlySet<string>): boolean {
+  return favs.has(vm.key) || favs.has(vm.copyKey);
+}
+
+/**
+ * Flip one song's favorite. Same-named songs are stored per copy; a name-level
+ * favorite saved before the library had twins is split across the other copies
+ * so un-starring one leaves the rest alone.
+ */
+export function toggledFavorites(
+  songs: readonly SongVM[],
+  vm: SongVM,
+  favs: ReadonlySet<string>,
+): Set<string> {
+  const next = new Set(favs);
+  if (!isFavorite(vm, favs)) {
+    next.add(vm.twin ? vm.copyKey : vm.key);
+    return next;
+  }
+  if (vm.twin && next.has(vm.key)) {
+    for (const s of songs) if (s.key === vm.key) next.add(s.copyKey);
+  }
+  next.delete(vm.key);
+  next.delete(vm.copyKey);
+  return next;
+}
+
+/* ── sections (letter / level / pack jumps) ──────────────────────────────── */
+
+/** The heading a row falls under for the active sort — what a jump lands on. */
+export function sectionOf(vm: SongVM, sort: Sort, diff: number): string {
+  const initial = (t: string) => {
+    const c = t.trim().charAt(0).toUpperCase();
+    return /[A-Z]/.test(c) ? c : /\p{L}/u.test(c) ? 'あ' : '#';
+  };
+  switch (sort) {
+    case 'artist':
+      return initial(vm.artist);
+    case 'pack':
+      return vm.pack || 'No pack';
+    case 'bpm':
+      return vm.bpmSort > 0 ? `${Math.floor(vm.bpmSort / 10) * 10}` : '—';
+    case 'level':
+      return `${vm.levels[diff] ?? '—'}`;
+    case 'best':
+      return vm.bests[diff]?.grade ?? 'No score';
+    case 'plays':
+      return vm.plays > 0 ? 'Played' : 'Not played';
+    default:
+      return initial(vm.title);
+  }
+}
+
+/** Index of the next section's first row; backwards goes to the current
+ *  section's first row, then the previous one's. Wraps at the ends. */
+export function jumpSection(
+  rows: readonly SongVM[],
+  from: number,
+  dir: 1 | -1,
+  sort: Sort,
+  diff: number,
+): number {
+  const n = rows.length;
+  if (n === 0) return 0;
+  const at = (i: number) => sectionOf(rows[i], sort, diff);
+  const cur = at(Math.min(from, n - 1));
+  if (dir === 1) {
+    for (let i = from + 1; i < n; i++) if (at(i) !== cur) return i;
+    return 0;
+  }
+  let i = from;
+  if (i === 0 || at(i - 1) !== cur) i = i === 0 ? n - 1 : i - 1;
+  const target = at(i);
+  while (i > 0 && at(i - 1) === target) i--;
+  return i;
 }
 
 export interface FilterSortOpts {
   search: string;
   minLv: number;
   maxLv: number;
-  favOnly: boolean;
-  favs: ReadonlySet<string>;
   sort: Sort;
   /** Selected difficulty slot — drives level/best sort keys. */
   diff: number;
 }
 
-/** Filter by search/level/favorites, then sort by the active column. */
+/** Filter by search and level range, then sort by the active column. */
 export function filterSort(songs: readonly SongVM[], o: FilterSortOpts): SongVM[] {
   const q = o.search.trim().toLowerCase();
   const rows = songs.filter(
     (s) =>
-      (!o.favOnly || o.favs.has(s.key)) &&
       (!q ||
         s.title.toLowerCase().includes(q) ||
         s.artist.toLowerCase().includes(q) ||
@@ -176,12 +312,15 @@ export function filterSort(songs: readonly SongVM[], o: FilterSortOpts): SongVM[
               : o.sort === 'plays'
                 ? (s) => -s.plays // most played first
                 : (s) => s.title.toLowerCase();
-  return rows.slice().sort((x, y) => {
-    const a = key(x);
-    const b = key(y);
-    return a < b ? -1 : a > b ? 1 : 0;
-  });
+  // Keys are built once per row (not per comparison); equal keys fall back to
+  // title then pack, so same-named songs always list in the same order.
+  return rows
+    .map((s) => ({ s, k: key(s), t: s.title.toLowerCase() }))
+    .sort((x, y) => cmp(x.k, y.k) || cmp(x.t, y.t) || cmp(x.s.pack, y.s.pack))
+    .map((x) => x.s);
 }
+
+const cmp = <T extends string | number>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export interface VirtualWindow {
   /** Pixel offset of the row strip (centers the selection, clamped at ends). */
@@ -189,8 +328,6 @@ export interface VirtualWindow {
   /** First/last row indices to render (with a small overscan). */
   first: number;
   last: number;
-  topFade: boolean;
-  botFade: boolean;
 }
 
 /** Virtualized list window: center the selection, clamp at the ends. */
@@ -206,5 +343,5 @@ export function virtualWindow(
   );
   const first = Math.max(0, Math.floor(-off / rowH) - 4);
   const last = Math.min(total, Math.ceil((-off + viewH) / rowH) + 4);
-  return { off, first, last, topFade: off < 0, botFade: off + total * rowH > viewH };
+  return { off, first, last };
 }

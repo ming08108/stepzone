@@ -112,8 +112,8 @@ to the true press time. `Gamepad.timestamp` makes the poll fallback _good_; the
 event API makes it _exact and complete_.
 
 The ceiling is the pad's USB HID report rate (125–1000 Hz), and — with polling —
-what `getGamepads()` exposes to JS (often ~250 Hz internally). **OPTIONS →
-DISPLAY → Test input quantization** infers it live from the `Gamepad.timestamp`
+what `getGamepads()` exposes to JS (often ~250 Hz internally). **Settings →
+Controls → Test input** infers it live from the `Gamepad.timestamp`
 granularity, and shows whether the event API is actually firing. Keyboard-emulating
 pad adapters remain the lowest-jitter option (real `keydown` timestamps).
 

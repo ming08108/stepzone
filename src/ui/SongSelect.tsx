@@ -1,33 +1,17 @@
 /**
- * Song-select screen — a full-viewport three-pane layout: a persistent
- * collection RAIL (smart collections + packs), the song LIST, and the
- * INSPECTOR for the chart you're about to start.
+ * Song select: options and collections on the left, the songs, and the chart
+ * you're about to play on the right.
  *
- * What changed from the pack-wheel version, and why:
+ *   ▲▼      move (hold to run; hold longer to jump letter by letter)
+ *   ◀▶      difficulty — or the value, on a sidebar option
+ *   START   play — or do what the sidebar row says
+ *   SELECT  swap between the songs and the sidebar
  *
- *  · NO MODES. The pack wheel was a screen you entered with START and left
- *    through a BACK row buried in the SELECT menu, and inside it ◀▶ meant
- *    "move one card" while outside it meant "difficulty". A pack is now just a
- *    collection in the rail, so ▲▼ always moves the cursor in the focused pane
- *    and ◀▶ ALWAYS changes difficulty — everywhere, in every state.
+ * Typing in the search box and adding folders want a keyboard or mouse;
+ * everything else here is reachable from those six inputs.
  *
- *  · ONE SELECTION TREATMENT. Rail rows, song rows and difficulty slots all
- *    render focus through songSelectUi's `focusStyle()`. The pane that owns
- *    ▲▼ shows its cursor at full strength; the other keeps a half-strength
- *    marker so you can see where you'll land, without two cursors competing.
- *
- *  · FILTERS ARE CONTROLS, NOT AN OVERLAY. The old strip was simultaneously a
- *    row of buttons and a keyboard overlay with its own cursor, its own hint
- *    text, and two unrelated actions (BACK, RESET) hiding among the values.
- *    They are now plain controls: click them, or type in search via `/`.
- *
- *  · CLEAR STATE IS VISIBLE. Every row leads with ✓ / ◔ / ○, and "Not cleared"
- *    and "Never played" are collections — with thousands of songs that question
- *    should be one keypress, not a sort order you have to reconstruct.
- *
- * The pure row/filter/sort/window logic still lives in songSelectModel.ts, the
- * library in libraryStore.ts, and the new presentation vocabulary (focus style,
- * collections, clear state) in songSelectUi.ts.
+ * Filtering, sorting and windowing are pure functions in songSelectModel; the
+ * library itself is libraryStore.
  */
 import {
   type DragEvent,
@@ -38,70 +22,79 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { readSongAudio } from '../io/songFiles';
-import { supportsFolderPicker } from '../io/localFolder';
-import { resolveBackground, subscribeBgConvert, type BgConvertStatus } from '../io/bgVideo';
-import { clearVideoCache, videoCacheStats } from '../io/videoCache';
-import { prefetchSong, previewCached, previewSong, stopPreview } from '../audio/songPreview';
 import { loadFavorites, saveFavorites } from '../app/favorites';
-import { keyboardRole } from '../input/inputBus';
 import { loadScores } from '../app/scores';
 import { loadStats } from '../app/stats';
-import { bestChartsPerSlot, DIFF_SLOT_NAMES } from './difficultyUi';
-import { buildChartSeed, type ChartSeed } from './devSeed';
-import { NamePrompt } from './NamePrompt';
+import { prefetchSong, previewCached, previewSong, stopPreview } from '../audio/songPreview';
+import { menuRole } from '../input/menuControls';
+import { resolveBackground } from '../io/bgVideo';
+import { readSongAudio } from '../io/songFiles';
 import { shouldPromptForName } from '../net/identity';
 import { isRoomCode } from '../net/versus';
-import { PartyBar } from './PartyBar';
-import { announceBrowsing, roomBrowsing, roomState, subscribeRoom, suggestSong } from './roomStore';
-import type { PlayRequest } from './playRequest';
-import { useGamepadKeys } from './useGamepadKeys';
-import {
-  buildBestsBySong,
-  filterSort,
-  SORTS,
-  toSongVMs,
-  virtualWindow,
-  type SongVM,
-  type Sort,
-} from './songSelectModel';
+import { buildChartSeed, type ChartSeed } from './devSeed';
+import { bestChartsPerSlot, nearestSlot, stepSlot } from './difficultyUi';
+import { Button, Logo, Screen } from './kit';
+import { KeyLegend, type LegendActions } from './KeyLegend';
 import {
   addDropped,
   addFiles,
   addFolderFromPicker,
   ensureLoaded,
   finishRestore,
-  forgetSource,
   initLibrary,
   libraryState,
   packArtUrl,
   refreshSources,
   requestPackArt,
-  rescanSource,
   subscribeLibrary,
-  toggleSource,
 } from './libraryStore';
+import { NamePrompt } from './NamePrompt';
+import { PartyBar } from './PartyBar';
+import type { PlayRequest } from './playRequest';
+import { announceBrowsing, roomBrowsing, roomState, subscribeRoom, suggestSong } from './roomStore';
+import { SongFolders } from './SongFolders';
+import { SongInspector } from './SongInspector';
+import { ROW_H, SongRow } from './SongRow';
+import {
+  buildBestsByMeter,
+  buildBestsBySong,
+  filterSort,
+  isFavorite,
+  jumpSection,
+  sectionOf,
+  SORTS,
+  toggledFavorites,
+  toSongVMs,
+  virtualWindow,
+  type SongVM,
+  type Sort,
+} from './songSelectModel';
 import {
   applyCollection,
+  collectionId,
   collectionLabel,
-  focusStyle,
-  sameCollection,
-  AC,
+  collectionRows,
   type Collection,
+  type CollectionRow,
 } from './songSelectUi';
-import { buildRail, CollectionRail } from './CollectionRail';
-import { ROW_H, ROW_H_FOCUSED, SongListHeader, SongRow } from './SongRow';
-import { SongInspector } from './SongInspector';
-import { KeyLegend, type LegendActions } from './KeyLegend';
+import { SongSidebar, type OptionRow } from './SongSidebar';
+import { useGamepadKeys } from './useGamepadKeys';
 
-/** Which pane owns ▲▼. */
-/** Which pane owns ▲▼. SELECT cycles LIST → RAIL → FILTERS → LIST; the
- *  filters pane is the pad path to sort / level range / faves / reset / party
- *  (◀▶ adjusts there — the one scoped exception to "◀▶ is difficulty"). */
-type Pane = 'rail' | 'list' | 'filters';
+/** Let the cursor rest this long before reading a song's folder. */
+const SETTLE_MS = 140;
+/** Held this long, the list starts jumping by section instead of by row. */
+const SECTION_JUMP_AFTER_MS = 2200;
+const SECTION_JUMP_GAP_MS = 170;
 
-const FILTER_ROWS = ['faves', 'lvmin', 'lvmax', 'sort', 'reset', 'party'] as const;
-type FilterRow = (typeof FILTER_ROWS)[number];
+const SORT_LABELS: Record<Sort, string> = {
+  title: 'Title',
+  artist: 'Artist',
+  pack: 'Pack',
+  bpm: 'BPM',
+  level: 'Level',
+  best: 'Best score',
+  plays: 'Most played',
+};
 
 // A ?join=CODE share link, consumed ONCE at module level: StrictMode's dev
 // double-mount re-runs state initializers after the URL param is stripped, so
@@ -116,20 +109,39 @@ function consumeJoinCode(): string | undefined {
   return consumedJoinCode ?? undefined;
 }
 
-// Session-scoped view state, kept across remounts so returning from a song
-// lands you exactly where you left.
-const saved = {
-  sort: 'title' as Sort,
-  search: '',
-  minLv: 1,
-  maxLv: 999, // sentinel "no cap" — displayed/applied as the library's max level
-  sel: 0,
+interface View {
+  sort: Sort;
+  search: string;
+  minLv: number;
+  /** Infinity = no cap; shown as the library's highest level. */
+  maxLv: number;
+  collection: Collection;
+  /** The difficulty you want; songs without it arm the nearest one they have. */
+  diff: number;
+  /** The song under the cursor, by identity: sorting, filtering and library
+   *  loads move the row, never the selection. `index` is where it was, for when
+   *  the song leaves the list. */
+  sel: { uid: string | null; index: number };
+  /** Who owns the pad. */
+  pane: 'list' | 'side';
+  /** Sidebar cursor (row id). */
+  side: string;
+}
+
+const TOP = { uid: null, index: 0 };
+const NO_FILTERS = { sort: 'title', search: '', minLv: 1, maxLv: Infinity } as const;
+
+// Kept across remounts, so coming back from a song lands exactly where you left.
+let savedView: View = {
+  ...NO_FILTERS,
+  collection: { kind: 'all' },
   diff: 2,
-  favOnly: false,
-  collection: { kind: 'all' } as Collection,
-  railCursor: 3, // SMART_COLLECTIONS index of 'all'
-  pane: 'list' as Pane,
+  sel: TOP,
+  pane: 'list',
+  side: 'all',
 };
+/** Where you were in each collection, so browsing packs doesn't lose your place. */
+const savedSel = new Map<string, View['sel']>();
 
 export function SongSelect({
   onPlay,
@@ -138,232 +150,135 @@ export function SongSelect({
   onPlay: (r: PlayRequest) => void;
   onOptions: () => void;
 }) {
-  const { entries, sources, loading, packArtVersion } = useSyncExternalStore(
-    subscribeLibrary,
-    libraryState,
-  );
+  const library = useSyncExternalStore(subscribeLibrary, libraryState);
+  const { entries, sources, loading } = library;
+  const vsRoom = useSyncExternalStore(subscribeRoom, roomState);
+  const room = vsRoom.k === 'in-room' ? vsRoom.room : null;
+  const isGuest = room !== null && !room.isHost;
+  const isHost = room !== null && room.isHost;
 
-  const [viewH, setViewH] = useState(400);
-  const [scrollAnim, setScrollAnim] = useState(false);
-  useEffect(() => {
-    const t = window.setTimeout(() => setScrollAnim(true), 160);
-    return () => window.clearTimeout(t);
-  }, []);
+  const [view, setView] = useState(savedView);
+  savedView = view;
+  const { sort, search, minLv, maxLv, collection, diff, pane } = view;
+  const update = useCallback((patch: Partial<View>) => setView((v) => ({ ...v, ...patch })), []);
 
-  const listRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const folderRef = useRef<HTMLInputElement>(null);
-  const wheelAcc = useRef(0);
-  const restoring = useRef(false);
-
-  const [drag, setDrag] = useState(false);
-  const [dropError, setDropError] = useState('');
-  const [showSources, setShowSources] = useState(false);
-  const [bgConvert, setBgConvert] = useState<BgConvertStatus | null>(null);
-  const [videoCache, setVideoCache] = useState<{ bytes: number; count: number } | null>(null);
-
-  const [pane, setPane] = useState<Pane>(saved.pane);
-  const [collection, setCollection] = useState<Collection>(saved.collection);
-  const [railCursor, setRailCursor] = useState(saved.railCursor);
-  const [sel, setSel] = useState(saved.sel);
-  const [diff, setDiff] = useState(saved.diff);
-  const [sort, setSort] = useState<Sort>(saved.sort);
-  const [search, setSearch] = useState(saved.search);
-  const [minLv, setMinLv] = useState(saved.minLv);
-  const [maxLv, setMaxLv] = useState(saved.maxLv);
-  const [favOnly, setFavOnly] = useState(saved.favOnly);
-  const [favs, setFavs] = useState(() => loadFavorites());
-
-  const [fcursor, setFcursor] = useState(0);
-
+  const [favs, setFavs] = useState(loadFavorites);
+  const [dragging, setDragging] = useState(false);
+  const [folderError, setFolderError] = useState('');
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [suggested, setSuggested] = useState<string | null>(null);
+  /** The section just jumped to, shown large for a moment. */
+  const [jumpedTo, setJumpedTo] = useState<string | null>(null);
   const [joinCode] = useState(consumeJoinCode);
-  // The party bar's summoned state (design 6a): idle → the HOST/JOIN entry;
-  // non-idle → the bar takes START/SELECT for cancel/dismiss/leave. Opened
-  // from the FILTERS pane's PARTY chip, or auto via a ?join= link.
+  // Summoned: idle, the bar shows Host / Join; otherwise START and SELECT act
+  // on the room instead of the songs.
   const [partyOpen, setPartyOpen] = useState(
     () => joinCode !== undefined && roomState().k === 'idle',
   );
   const [namePromptOpen, setNamePromptOpen] = useState(
     () => shouldPromptForName() && joinCode === undefined,
   );
-  const [suggested, setSuggested] = useState<string | null>(null);
+
+  const searchRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
 
   useGamepadKeys();
-  useEffect(() => subscribeBgConvert(setBgConvert), []);
-  useEffect(() => {
-    if (showSources) void videoCacheStats().then(setVideoCache);
-  }, [showSources, bgConvert]);
-
-  const vsRoom = useSyncExternalStore(subscribeRoom, roomState);
-  const isRoomGuest = vsRoom.k === 'in-room' && !vsRoom.room.isHost;
-  const isRoomHost = vsRoom.k === 'in-room' && vsRoom.room.isHost;
-  const roomBrowse = vsRoom.k === 'in-room' ? vsRoom.room : null;
-  const browsingLabel = isRoomGuest ? (roomBrowsing()?.title ?? null) : null;
-
-  // The summoned entry bar closes itself the moment a room comes up — leaving
-  // a room (or dismissing an error) must land you back on the songs, not in
-  // the HOST/JOIN entry with the pad captured.
-  const prevRoomK = useRef(vsRoom.k);
-  useEffect(() => {
-    if (prevRoomK.current === 'idle' && vsRoom.k !== 'idle') setPartyOpen(false);
-    prevRoomK.current = vsRoom.k;
-  }, [vsRoom.k]);
-
-  const stats = useMemo(() => loadStats(), []);
-  const scores = useMemo(() => loadScores(), []);
-  const bestsBySong = useMemo(() => buildBestsBySong(scores), [scores]);
-
-  const pendingNames = sources
-    .filter((s) => s.enabled && s.permission === 'prompt')
-    .map((s) => s.name);
-
-  const toggleFav = useCallback(
-    (k: string) => {
-      setFavs((prev) => {
-        const next = new Set(prev);
-        if (next.has(k)) next.delete(k);
-        else next.add(k);
-        saveFavorites(next);
-        return next;
-      });
-    },
-    [setFavs],
-  );
-
-  /* ── measurement ──────────────────────────────────────────────────────── */
-
-  useEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const measure = () => setViewH(el.clientHeight);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
   useEffect(() => {
     initLibrary();
     void refreshSources();
-  }, []);
-
-  useEffect(() => {
     if (folderRef.current) folderRef.current.webkitdirectory = true;
+    return stopPreview;
   }, []);
 
-  const chooseFolder = async () => {
-    if (!(await addFolderFromPicker())) folderRef.current?.click();
-  };
-
-  // While the reload banner is up, any real keypress doubles as the permission
-  // gesture; synthetic (gamepad-adapter) keys carry no user activation.
+  // The bar closes itself once a room comes up — leaving it later must land you
+  // back on the songs, not in the Host / Join entry with the pad captured.
+  const roomKind = useRef(vsRoom.k);
   useEffect(() => {
-    if (pendingNames.length === 0) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.isTrusted || e.key === 'Escape' || restoring.current) return;
-      restoring.current = true;
-      void finishRestore().finally(() => {
-        restoring.current = false;
-      });
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [pendingNames.length]);
+    if (roomKind.current === 'idle' && vsRoom.k !== 'idle') setPartyOpen(false);
+    roomKind.current = vsRoom.k;
+  }, [vsRoom.k]);
 
   /* ── the list ─────────────────────────────────────────────────────────── */
 
-  const songs = useMemo<SongVM[]>(
-    () => toSongVMs(entries, bestsBySong, stats.songPlays),
-    [entries, bestsBySong, stats],
+  const [records] = useState(() => {
+    const scores = loadScores();
+    return {
+      scores,
+      plays: loadStats().songPlays,
+      bySong: buildBestsBySong(scores),
+      byMeter: buildBestsByMeter(scores),
+    };
+  });
+  const songs = useMemo(
+    () => toSongVMs(entries, records.bySong, records.plays, records.byMeter),
+    [entries, records],
   );
+  const topLevel = useMemo(
+    () => songs.reduce((m, s) => Math.max(m, ...s.levels.map((l) => l ?? 0)), 20),
+    [songs],
+  );
+  const levelCap = Math.min(maxLv, topLevel);
 
-  const levelCeil = useMemo(() => {
-    let m = 20;
-    for (const s of songs) for (const lv of s.levels) if (lv != null && lv > m) m = lv;
-    return m;
-  }, [songs]);
-  const effMaxLv = Math.min(maxLv, levelCeil);
-
-  // Search / level range / favourites / sort — orthogonal to the collection.
+  // Only these sorts read the difficulty; don't re-sort thousands of songs on
+  // ◀▶ for the ones that don't.
+  const sortDiff = sort === 'level' || sort === 'best' ? diff : 0;
   const filtered = useMemo(
-    () => filterSort(songs, { search, minLv, maxLv: effMaxLv, favOnly, favs, sort, diff }),
-    [songs, search, minLv, effMaxLv, favOnly, favs, sort, diff],
+    () => filterSort(songs, { search, minLv, maxLv: levelCap, sort, diff: sortDiff }),
+    [songs, search, minLv, levelCap, sort, sortDiff],
   );
-
-  const railCtx = useMemo(() => ({ favs, diff }), [favs, diff]);
-  const { items: railItems, firstPackIndex } = useMemo(
-    () => buildRail(filtered, railCtx),
-    [filtered, railCtx],
+  const collections = useMemo(
+    () => collectionRows(filtered, { favs, diff }),
+    [filtered, favs, diff],
   );
-
   const shown = useMemo(
-    () => applyCollection(filtered, collection, railCtx),
-    [filtered, collection, railCtx],
+    () => applyCollection(filtered, collection, { favs, diff }),
+    [filtered, collection, favs, diff],
   );
 
-  // A collection that filtering emptied (e.g. a pack outside the level range)
-  // falls back to ALL rather than showing an unexplained blank list.
+  // A pack that filtering emptied falls back to all songs rather than showing
+  // an unexplained blank list.
   useEffect(() => {
     if (shown.length === 0 && filtered.length > 0 && collection.kind === 'pack') {
-      setCollection({ kind: 'all' });
-      setRailCursor(4);
-      setSel(0);
+      update({ collection: { kind: 'all' }, sel: TOP, side: 'all' });
     }
-  }, [shown.length, filtered.length, collection]);
+  }, [shown.length, filtered.length, collection, update]);
 
-  // The rail's pack rows appear/disappear/reorder as search and filters
-  // change — re-seat the cursor on the ACTIVE collection so the full-strength
-  // marker never drifts onto an unrelated pack.
-  useEffect(() => {
-    const idx = railItems.findIndex((it) => sameCollection(it.collection, collection));
-    if (idx >= 0) setRailCursor((cur) => (cur === idx ? cur : idx));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [railItems]);
+  const found = view.sel.uid ? shown.findIndex((s) => s.uid === view.sel.uid) : -1;
+  const sel = found >= 0 ? found : Math.max(0, Math.min(view.sel.index, shown.length - 1));
+  const song: SongVM | null = shown[sel] ?? null;
+  const slot = song ? nearestSlot(song.levels, diff) : diff;
 
-  const railClamped = Math.min(railCursor, Math.max(0, railItems.length - 1));
-  const selClamped = Math.min(sel, Math.max(0, shown.length - 1));
-  const song = shown[selClamped] ?? null;
-  const songEntry = song?.entry ?? null;
+  const select = (index: number, patch?: Partial<View>) =>
+    update({ sel: { uid: shown[index]?.uid ?? null, index }, ...patch });
+
+  /* ── previews, prefetch, pack art ─────────────────────────────────────── */
 
   useEffect(() => {
-    saved.sort = sort;
-    saved.search = search;
-    saved.minLv = minLv;
-    saved.maxLv = maxLv;
-    saved.sel = selClamped;
-    saved.diff = diff;
-    saved.favOnly = favOnly;
-    saved.collection = collection;
-    saved.railCursor = railClamped;
-    saved.pane = pane;
-  });
-
-  /* ── previews / prefetch / art (unchanged plumbing) ───────────────────── */
-
-  useEffect(() => {
-    if (!song?.entry) {
+    if (!song) {
       stopPreview();
       return;
     }
     let alive = true;
-    void ensureLoaded(song.entry).then((e) => {
-      if (alive) previewSong(e, previewCached(e) ? 120 : 450);
-    });
+    const settle = setTimeout(() => {
+      void ensureLoaded(song.entry).then((e) => {
+        if (alive) previewSong(e, previewCached(e) ? 0 : 300);
+      });
+    }, SETTLE_MS);
     return () => {
       alive = false;
+      clearTimeout(settle);
     };
-  }, [song?.entry]);
-  useEffect(() => () => stopPreview(), []);
+  }, [song?.entry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (shown.length === 0) return;
     let alive = true;
     const t = setTimeout(() => {
       void (async () => {
-        for (const off of [1, -1, 2, -2]) {
-          const vm = shown[selClamped + off];
-          if (!vm || !alive) continue;
-          const e = await ensureLoaded(vm.entry);
+        for (const offset of [1, -1, 2, -2]) {
+          const next = shown[sel + offset];
+          if (!alive) return;
+          if (!next) continue;
+          const e = await ensureLoaded(next.entry);
           if (alive) prefetchSong(e);
         }
       })();
@@ -372,35 +287,20 @@ export function SongSelect({
       alive = false;
       clearTimeout(t);
     };
-  }, [selClamped, shown]);
+  }, [sel, shown]);
 
-  // Pack banners for the rail. The rail is always visible now, so this walks
-  // once per library rather than only while a pack grid is open — still
-  // sequential, still deduped against the store cache.
+  // Pack banners, one folder at a time; the store remembers what it has found.
   useEffect(() => {
     let alive = true;
-    const queued = new Set<string>();
-    const jobs: { pack: string; sourceId: string; dir: string }[] = [];
-    for (const s of filtered) {
-      // Packless songs can never resolve art (the store only tracks REAL pack
-      // names) — queuing '—' would re-walk a folder on every filter change.
-      if (!s.pack) continue;
-      const pack = s.pack;
-      if (queued.has(pack) || packArtUrl(pack) !== undefined) continue;
-      const e = s.entry;
-      if (!e?.sourceId || !e.lazyDir || !e.lazyDir.includes('/')) continue;
-      queued.add(pack);
-      jobs.push({
-        pack,
-        sourceId: e.sourceId,
-        dir: e.lazyDir.slice(0, e.lazyDir.lastIndexOf('/')),
-      });
-    }
-    if (jobs.length === 0) return;
     void (async () => {
-      for (const j of jobs) {
+      const seen = new Set<string>();
+      for (const { pack, entry } of filtered) {
+        const { sourceId, lazyDir } = entry;
+        if (!pack || seen.has(pack) || packArtUrl(pack) !== undefined) continue;
+        if (!sourceId || !lazyDir?.includes('/')) continue;
+        seen.add(pack);
+        await requestPackArt(pack, sourceId, lazyDir.slice(0, lazyDir.lastIndexOf('/')));
         if (!alive) return;
-        await requestPackArt(j.pack, j.sourceId, j.dir);
       }
     })();
     return () => {
@@ -408,404 +308,371 @@ export function SongSelect({
     };
   }, [filtered]);
 
-  const railArt = useCallback(
-    (pack: string) => packArtUrl(pack) ?? null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [packArtVersion],
-  );
-
   useEffect(() => {
-    if (isRoomHost && roomBrowse?.phase === 'lobby' && song) {
-      announceBrowsing(song.title, song.artist);
-    }
-  }, [isRoomHost, roomBrowse?.phase, song]);
+    if (isHost && room?.phase === 'lobby' && song) announceBrowsing(song.title, song.artist);
+  }, [isHost, room?.phase, song]);
 
-  // DEV-only e2e hook (unchanged).
+  // Lets the browser tests seed a leaderboard for the armed chart.
   useEffect(() => {
     if (!import.meta.env.DEV) return;
     const w = window as unknown as { __seedChartData?: () => Promise<ChartSeed | null> };
     w.__seedChartData = async () => {
-      const e = song?.entry;
-      if (!e) return null;
-      const loaded = await ensureLoaded(e);
-      const chart = bestChartsPerSlot(loaded.song)[diff];
+      if (!song) return null;
+      const loaded = await ensureLoaded(song.entry);
+      const chart = bestChartsPerSlot(loaded.song)[slot];
       return chart ? buildChartSeed(loaded.song, chart) : null;
     };
     return () => {
       delete w.__seedChartData;
     };
-  }, [song?.entry, diff]);
+  }, [song, slot]);
 
   /* ── actions ──────────────────────────────────────────────────────────── */
 
-  const start = useCallback(async () => {
-    const s = shown[Math.min(sel, Math.max(0, shown.length - 1))];
-    if (!s) return;
-    if (isRoomGuest) {
-      suggestSong(s.title, s.artist);
-      setSuggested(s.title);
-      window.setTimeout(() => setSuggested(null), 2200);
+  const starting = useRef(false);
+  const start = async (vm: SongVM | null) => {
+    if (!vm || starting.current) return;
+    if (isGuest) {
+      suggestSong(vm.title, vm.artist);
+      setSuggested(vm.title);
       return;
     }
-    if (s.levels[diff] == null) return;
-    const entry = await ensureLoaded(s.entry);
-    const chart = bestChartsPerSlot(entry.song)[diff];
-    if (!chart) return;
-    const audio = await readSongAudio(entry);
-    const bg = await resolveBackground(entry);
-    onPlay({ song: entry.song, chart, encodedAudio: audio, backgroundFile: bg, entry });
-  }, [shown, sel, diff, onPlay, isRoomGuest]);
+    starting.current = true;
+    try {
+      const entry = await ensureLoaded(vm.entry);
+      const charts = bestChartsPerSlot(entry.song);
+      const chart = charts[nearestSlot(charts, diff)];
+      if (!chart) return;
+      const [encodedAudio, backgroundFile] = await Promise.all([
+        readSongAudio(entry),
+        resolveBackground(entry),
+      ]);
+      onPlay({ song: entry.song, chart, encodedAudio, backgroundFile, entry });
+    } finally {
+      starting.current = false;
+    }
+  };
 
-  const pickCollection = useCallback((c: Collection, index: number) => {
-    setCollection(c);
-    setRailCursor(index);
-    setSel(0);
+  useEffect(() => {
+    if (!suggested) return;
+    const t = setTimeout(() => setSuggested(null), 2200);
+    return () => clearTimeout(t);
+  }, [suggested]);
+  useEffect(() => {
+    if (!jumpedTo) return;
+    const t = setTimeout(() => setJumpedTo(null), 650);
+    return () => clearTimeout(t);
+  }, [jumpedTo, sel]);
+
+  const toggleFavorite = () => {
+    if (!song) return;
+    const next = toggledFavorites(songs, song, favs);
+    saveFavorites(next);
+    setFavs(next);
+  };
+
+  const jump = (dir: 1 | -1, patch?: Partial<View>) => {
+    if (shown.length === 0) return;
+    const to = jumpSection(shown, sel, dir, sort, slot);
+    setJumpedTo(sectionOf(shown[to], sort, slot));
+    select(to, patch);
+  };
+
+  const showCollection = (row: CollectionRow, patch?: Partial<View>) => {
+    if (row.id !== collectionId(collection)) {
+      savedSel.set(collectionId(collection), { uid: song?.uid ?? null, index: sel });
+    }
+    update({
+      collection: row.collection,
+      sel: row.id === collectionId(collection) ? view.sel : (savedSel.get(row.id) ?? TOP),
+      side: row.id,
+      ...patch,
+    });
+  };
+
+  const openFolders = (error = '') => {
+    setFolderError(error);
+    setFoldersOpen(true);
+  };
+
+  const options: OptionRow[] = [
+    { id: 'settings', label: 'Settings', activate: onOptions, verb: 'Open settings' },
+    {
+      id: 'folders',
+      label: 'Song folders',
+      value: sources.length || undefined,
+      activate: () => openFolders(),
+      verb: 'Open song folders',
+    },
+    {
+      id: 'party',
+      label: 'Multiplayer',
+      value: room ? 'In a room' : undefined,
+      activate: () => setPartyOpen(true),
+      verb: 'Open multiplayer',
+    },
+    {
+      id: 'random',
+      label: 'Random song',
+      activate: () => {
+        const step = 1 + Math.floor(Math.random() * (shown.length - 1));
+        if (shown.length > 1) select((sel + step) % shown.length, { pane: 'list' });
+      },
+      verb: 'Pick one',
+    },
+    {
+      id: 'jump',
+      label: sort === 'title' || sort === 'artist' ? 'Jump to letter' : 'Jump to',
+      value: song ? sectionOf(song, sort, slot) : '–',
+      adjust: jump,
+      activate: () => update({ pane: 'list' }),
+      verb: 'Go to songs',
+    },
+    {
+      id: 'maxlv',
+      label: 'Highest level',
+      value: levelCap,
+      changed: levelCap < topLevel,
+      adjust: (dir) => {
+        const next = Math.max(minLv, Math.min(topLevel, levelCap + dir));
+        update({ maxLv: next >= topLevel ? Infinity : next });
+      },
+      activate: () => update({ maxLv: Infinity }),
+      verb: 'Remove limit',
+    },
+    {
+      id: 'minlv',
+      label: 'Lowest level',
+      value: minLv,
+      changed: minLv > 1,
+      adjust: (dir) => update({ minLv: Math.max(1, Math.min(levelCap, minLv + dir)) }),
+      activate: () => update({ minLv: 1 }),
+      verb: 'Remove limit',
+    },
+    {
+      id: 'sort',
+      label: 'Sort by',
+      value: SORT_LABELS[sort],
+      adjust: (dir) =>
+        update({ sort: SORTS[(SORTS.indexOf(sort) + dir + SORTS.length) % SORTS.length] }),
+    },
+    {
+      id: 'favorite',
+      label: song && isFavorite(song, favs) ? '★ Remove favorite' : '☆ Favorite this song',
+      disabled: !song,
+      activate: toggleFavorite,
+      verb: 'Toggle favorite',
+    },
+  ];
+
+  const runOption = (row: OptionRow) => (row.activate ?? (() => row.adjust?.(1)))();
+
+  /* ── keyboard / pad ───────────────────────────────────────────────────── */
+
+  const sideIds = [...options, ...collections].map((r) => r.id);
+  const sideRow = options.find((o) => o.id === view.side);
+
+  const moveSide = (dir: 1 | -1, repeat: boolean) => {
+    const n = sideIds.length;
+    let i = sideIds.indexOf(view.side) + dir;
+    if (i < 0 || i >= n) {
+      if (repeat) return;
+      i = (i + n) % n;
+    }
+    const target = collections.find((c) => c.id === sideIds[i]);
+    if (target) showCollection(target);
+    else update({ side: sideIds[i] });
+  };
+
+  const held = useRef({ since: 0, jumpedAt: 0 });
+  const moveList = (dir: 1 | -1, repeat: boolean) => {
+    const n = shown.length;
+    if (n === 0) return;
+    const now = performance.now();
+    if (!repeat) held.current = { since: now, jumpedAt: 0 };
+    if (repeat && now - held.current.since > SECTION_JUMP_AFTER_MS) {
+      if (now - held.current.jumpedAt < SECTION_JUMP_GAP_MS) return;
+      held.current.jumpedAt = now;
+      // Stop at the ends rather than lapping the library.
+      const to = jumpSection(shown, sel, dir, sort, slot);
+      if (dir > 0 ? to > sel : to < sel) jump(dir);
+      return;
+    }
+    const next = sel + dir;
+    if (next >= 0 && next < n) select(next);
+    else if (!repeat) select((next + n) % n);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || partyOpen || vsRoom.k === 'busy' || namePromptOpen || foldersOpen) {
+      return;
+    }
+    if ((e.target as HTMLElement | null)?.tagName === 'INPUT') {
+      // Search owns typing, including letters bound to pad roles.
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        searchRef.current?.blur();
+        update({ pane: 'list' });
+      }
+      return;
+    }
+    const listOwns = pane === 'list';
+    const role = menuRole(e);
+    switch (role) {
+      case 'up':
+      case 'down':
+        (listOwns ? moveList : moveSide)(role === 'down' ? 1 : -1, e.repeat);
+        break;
+      case 'left':
+      case 'right': {
+        const dir = role === 'right' ? 1 : -1;
+        if (listOwns) {
+          if (song) update({ diff: stepSlot(song.levels, slot, dir) });
+        } else if (sideRow) sideRow.adjust?.(dir);
+        else if (!e.repeat) update(dir > 0 ? { pane: 'list' } : { side: 'favorite' });
+        break;
+      }
+      case 'confirm':
+        if (e.repeat) break;
+        if (listOwns) void start(song);
+        else if (sideRow) runOption(sideRow);
+        else update({ pane: 'list' });
+        break;
+      case 'back':
+        if (e.repeat) break;
+        // Open on the collection you're in, one step from the options above it.
+        update(listOwns ? { pane: 'side', side: collectionId(collection) } : { pane: 'list' });
+        break;
+      default:
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === 'PageDown') jump(1);
+        else if (e.key === 'PageUp') jump(-1);
+        else if (e.key === 'Home') select(0);
+        else if (e.key === 'End') select(Math.max(0, shown.length - 1));
+        else if (e.key.toLowerCase() === 's' && !e.repeat) toggleFavorite();
+        else return;
+    }
+    e.preventDefault();
+  };
+  const onKeyRef = useRef(onKey);
+  onKeyRef.current = onKey;
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onKeyRef.current(e);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
   }, []);
 
-  const resetFilters = () => {
-    setSort('title');
-    setSearch('');
-    setMinLv(1);
-    setMaxLv(999);
-    setFavOnly(false);
+  // Remembered folders need one real key press or click to regain permission;
+  // any key will do, but events bridged from a pad don't count to the browser.
+  const locked = sources.filter((s) => s.enabled && s.permission === 'prompt').map((s) => s.name);
+  const restoring = useRef(false);
+  const restore = () => {
+    if (restoring.current) return;
+    restoring.current = true;
+    void finishRestore().finally(() => (restoring.current = false));
   };
-
-  /** ◀▶ / confirm on the FILTERS pane — the pad path to the context-bar chips. */
-  const adjustFilter = (frow: FilterRow, dir: number) => {
-    switch (frow) {
-      case 'faves':
-        setFavOnly((v) => !v);
-        return;
-      case 'lvmin':
-        setMinLv((v) => Math.max(1, Math.min(effMaxLv, v + dir)));
-        return;
-      case 'lvmax':
-        setMaxLv((v) => Math.max(minLv, Math.min(levelCeil, Math.min(v, levelCeil) + dir)));
-        return;
-      case 'sort':
-        setSort((s) => SORTS[(SORTS.indexOf(s) + dir + SORTS.length) % SORTS.length]);
-        setSel(0);
-        return;
-      case 'reset':
-        resetFilters();
-        return;
-      case 'party':
-        setPartyOpen(true);
-        return;
-    }
-  };
-
-  /* ── keyboard / pad ───────────────────────────────────────────────────────
-     The whole model:
-       ▲▼      move the cursor in the focused pane
-       ◀▶      difficulty (in FILTERS it adjusts the focused chip — the one
-               scoped exception, entered and left explicitly with SELECT)
-       SELECT  cycle the focused pane: SONGS → LIBRARY → FILTERS → SONGS
-       START   play (rail: jump into the songs · filters: apply the chip)
-     Plus, for keyboard players: F favorites; click the search box to type
-     (no `/` shortcut — Slash is a default CONFIRM bind, and one key meaning
-     "search" here and "start the song" on the next screen is exactly the
-     inconsistency this redesign exists to remove).
-  ------------------------------------------------------------------------- */
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // While the party bar is summoned it owns the pad (capture-phase
-      // handlers in PartyBar); while a join is in flight (busy) a stray START
-      // must not launch a solo song; the name prompt is modal.
-      if (partyOpen || vsRoom.k === 'busy' || namePromptOpen) return;
-
-      const target = e.target as HTMLElement | null;
-      const typing = target?.tagName === 'INPUT';
-      const role = keyboardRole(e.code);
-      const isConfirm = e.key === 'Enter' || role === 'confirm';
-      // Tab is NOT a swap key: it keeps native focus traversal so the search
-      // box (and the header buttons) stay keyboard-reachable.
-      const isSwap = e.key === 'Escape' || e.key === 'Shift' || role === 'back';
-
-      if (typing) {
-        // Search owns typing — every printable key, including ones bound to
-        // roles elsewhere (Slash is a default confirm bind and must still be
-        // typeable). Only literal Esc/Enter hand the keys back to the list.
-        if (e.key === 'Escape' || e.key === 'Enter') {
-          e.preventDefault();
-          searchRef.current?.blur();
-          setPane('list');
-        }
-        return;
-      }
-
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        const dir = e.key === 'ArrowRight' ? 1 : -1;
-        if (pane === 'filters') adjustFilter(FILTER_ROWS[fcursor], dir);
-        // ◀▶ is difficulty everywhere else.
-        else setDiff((v) => Math.max(0, Math.min(4, v + dir)));
-        return;
-      }
-
-      if (isSwap) {
-        e.preventDefault();
-        setPane((p) => (p === 'list' ? 'rail' : p === 'rail' ? 'filters' : 'list'));
-        return;
-      }
-
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        const dir = e.key === 'ArrowDown' ? 1 : -1;
-        if (pane === 'rail') {
-          const n = Math.max(1, railItems.length);
-          const next = Math.max(0, Math.min(n - 1, Math.min(railCursor, n - 1) + dir));
-          const item = railItems[next];
-          setRailCursor(next);
-          if (item) {
-            setCollection(item.collection);
-            setSel(0);
-          }
-        } else if (pane === 'filters') {
-          setFcursor((c) => (c + dir + FILTER_ROWS.length) % FILTER_ROWS.length);
-        } else {
-          const n = Math.max(1, shown.length);
-          setSel((s) => (Math.min(s, n - 1) + dir + n) % n);
-        }
-        return;
-      }
-
-      if (isConfirm) {
-        e.preventDefault();
-        if (pane === 'rail') setPane('list');
-        else if (pane === 'filters') adjustFilter(FILTER_ROWS[fcursor], 1);
-        else void start();
-        return;
-      }
-
-      if (e.key === 'f' || e.key === 'F') {
-        e.preventDefault();
-        if (song) toggleFav(song.key);
-      }
+    if (locked.length === 0) return;
+    const listener = (e: KeyboardEvent) => {
+      if (e.isTrusted && e.key !== 'Escape') restore();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    pane,
-    fcursor,
-    railCursor,
-    railItems,
-    shown,
-    song,
-    start,
-    toggleFav,
-    partyOpen,
-    vsRoom.k,
-    namePromptOpen,
-    minLv,
-    effMaxLv,
-    levelCeil,
-  ]);
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
+  }, [locked.length]);
 
-  const onDrop = async (e: DragEvent<HTMLElement>) => {
-    e.preventDefault();
-    setDrag(false);
-    setDropError('');
-    try {
-      await addDropped(e.dataTransfer);
-    } catch (err) {
-      setDropError(err instanceof Error ? err.message : 'The browser could not read the drop.');
-    }
-  };
+  /* ── view ─────────────────────────────────────────────────────────────── */
 
-  /* ── virtualization ───────────────────────────────────────────────────── */
+  const listRef = useRef<HTMLDivElement>(null);
+  const [viewH, setViewH] = useState(700);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setViewH(el.clientHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const { off, first, last } = virtualWindow(shown.length, viewH, sel, ROW_H);
 
-  const { off, first, last, topFade, botFade } = virtualWindow(
-    shown.length,
-    viewH,
-    selClamped,
-    ROW_H,
+  // Rows get one stable handler each, so moving the cursor leaves them alone.
+  const rowActions = useRef({ select, start });
+  rowActions.current = { select, start };
+  const indexOf = useRef(shown);
+  indexOf.current = shown;
+  const pickRow = useCallback(
+    (vm: SongVM) => rowActions.current.select(indexOf.current.indexOf(vm), { pane: 'list' }),
+    [],
   );
+  const playRow = useCallback((vm: SongVM) => void rowActions.current.start(vm), []);
 
-  // The legend tracks who actually owns the pad RIGHT NOW — including the
-  // summoned party bar (whose capture handlers take every role).
-  const legend: LegendActions = partyOpen
-    ? vsRoom.k === 'idle'
-      ? { updown: null, leftright: 'HOST / JOIN', select: 'CLOSE', start: 'CONFIRM', fav: null }
-      : { updown: null, leftright: null, select: 'BACK TO SONGS', start: 'ROOM ACTION', fav: null }
-    : pane === 'rail'
-      ? { updown: 'COLLECTION', select: 'FILTERS', start: 'SHOW SONGS', fav: null }
-      : pane === 'filters'
-        ? { updown: 'FILTER', leftright: 'ADJUST', select: 'SONGS', start: 'APPLY', fav: null }
-        : isRoomGuest
-          ? { updown: 'SONG', select: 'LIBRARY', start: 'SUGGEST', fav: 'FAVORITE' }
-          : { updown: 'SONG', select: 'LIBRARY', start: 'PLAY' };
+  const wheel = useRef(0);
+  const filtersActive = search !== '' || minLv > 1 || levelCap < topLevel;
 
-  const note = isRoomGuest
-    ? suggested
-      ? `SUGGESTED “${suggested}”`
-      : roomBrowse?.phase === 'playing'
-        ? 'A SONG IS IN PROGRESS — YOU JOIN THE NEXT ONE'
-        : roomBrowse?.song
-          ? 'THE HOST PICKED A SONG — GET READY'
-          : browsingLabel
-            ? `HOST IS LOOKING AT: ${browsingLabel}`
-            : 'IN A ROOM — THE HOST PICKS THE SONG'
-    : undefined;
+  const legend: LegendActions =
+    pane === 'side'
+      ? {
+          updown: 'Move',
+          leftright: sideRow ? sideRow.adjust && 'Change' : 'Options / Songs',
+          start: sideRow ? (sideRow.verb ?? 'Change') : 'Show songs',
+          select: 'Back to songs',
+        }
+      : {
+          updown: 'Song',
+          leftright: 'Difficulty',
+          start: isGuest ? 'Suggest to host' : 'Play',
+          select: 'Packs and options',
+        };
+
+  let note: string | undefined;
+  if (isGuest) {
+    const browsing = roomBrowsing()?.title;
+    if (suggested) note = `Suggested “${suggested}”`;
+    else if (room.phase === 'playing') note = 'A song is in progress. You join the next one.';
+    else if (room.song) note = 'The host picked a song. Get ready!';
+    else note = browsing ? `The host is looking at ${browsing}` : 'The host picks the song';
+  }
 
   return (
-    <div
-      className="fixed inset-0 flex flex-col overflow-hidden bg-[#0b0c0e] font-grotesk text-[#ececec] [font-variant-numeric:tabular-nums]"
+    <Screen
+      slot={slot}
       onDragOver={(e) => {
         e.preventDefault();
-        setDrag(true);
+        setDragging(true);
       }}
-      onDragLeave={() => setDrag(false)}
-      onDrop={onDrop}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e: DragEvent) => {
+        e.preventDefault();
+        setDragging(false);
+        addDropped(e.dataTransfer).catch((err: unknown) =>
+          openFolders(err instanceof Error ? err.message : 'The browser could not read that drop.'),
+        );
+      }}
     >
-      {/* Header — search is a first-class control, not a filter-strip afterthought */}
-      <div className="flex h-[64px] flex-none items-center gap-6 border-b border-white/[0.09] bg-[#0e0f12] px-6">
-        <span className="font-display text-[20px] font-bold tracking-[0.22em]">STEPZONE</span>
-        <div className="flex h-[36px] max-w-[520px] flex-1 items-center gap-[10px] border border-white/[0.14] bg-white/[0.03] px-3 focus-within:border-[#ff5d47]">
-          <span className="text-[14px] text-[#ececec]/40">⌕</span>
-          <input
-            ref={searchRef}
-            type="search"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setSel(0);
-            }}
-            placeholder={`Search ${songs.length.toLocaleString()} songs, artists, packs…`}
-            className="min-w-0 flex-1 bg-transparent text-[14px] tracking-[0.04em] outline-none placeholder:text-[#ececec]/40"
-          />
+      <div className="flex h-[76px] flex-none items-center bg-panel">
+        <div className="w-[330px] px-6">
+          <Logo />
         </div>
+        <input
+          ref={searchRef}
+          type="search"
+          value={search}
+          onChange={(e) => update({ search: e.target.value, sel: TOP })}
+          placeholder={`Search ${songs.length.toLocaleString()} songs, artists and packs`}
+          className="ml-6 h-[48px] w-[560px] bg-raised px-4 text-[20px] outline-none placeholder:text-muted focus:bg-line"
+        />
         <span className="flex-1" />
-        <div className="flex items-center gap-5 font-display text-[12px] tracking-[0.12em] text-[#ececec]/50">
-          <span title="Lifetime steps hit">
-            <span className="font-semibold text-[#ececec]">{stats.steps.toLocaleString()}</span>{' '}
-            STEPS
-          </span>
-          <span className="h-[18px] w-px bg-white/[0.12]" />
-          <button
-            onClick={() => setShowSources((v) => !v)}
-            className="hover:text-[#ececec]"
-            style={{ color: showSources ? AC : undefined }}
-            title="Manage song folders"
-          >
-            FOLDERS{sources.length > 0 ? ` (${sources.length})` : ''}
-          </button>
-          <button onClick={onOptions} className="hover:text-[#ececec]">
-            OPTIONS
-          </button>
-        </div>
+        {filtersActive && (
+          <Button className="mr-6" onClick={() => update(NO_FILTERS)}>
+            Clear filters
+          </Button>
+        )}
       </div>
 
-      {/* Song-folder sources panel */}
-      {showSources && (
-        <div className="absolute top-[62px] right-[20px] z-30 w-[360px] border border-white/[0.14] bg-[#101114] p-[14px] text-[12px] tracking-[0.08em]">
-          <div className="mb-2 flex items-center justify-between text-[#ececec]/50">
-            <span>SONG FOLDERS</span>
-            <button onClick={() => setShowSources(false)} className="hover:text-[#ececec]">
-              ✕
-            </button>
-          </div>
-          {sources.length === 0 && (
-            <div className="py-2 text-[#ececec]/40">NONE YET — ADD YOUR SONGS FOLDER OR A PACK</div>
-          )}
-          {sources.map((s) => {
-            const count = entries.filter((e) => e.sourceId === s.id).length;
-            return (
-              <div
-                key={s.id}
-                className="flex items-center gap-2 border-t border-white/[0.06] py-[7px]"
-              >
-                <button
-                  onClick={() => void toggleSource(s)}
-                  className="w-[18px] text-center text-[13px]"
-                  style={{ color: s.enabled ? AC : 'rgba(236,236,236,.35)' }}
-                  title={s.enabled ? 'Disable (keep remembered)' : 'Enable'}
-                >
-                  {s.enabled ? '■' : '□'}
-                </button>
-                <span className="min-w-0 flex-1 truncate" style={{ opacity: s.enabled ? 1 : 0.45 }}>
-                  {s.name}
-                </span>
-                <span className="whitespace-nowrap text-[#ececec]/40">
-                  {s.enabled && s.permission === 'prompt'
-                    ? 'LOCKED'
-                    : count > 0
-                      ? `${count} SONGS`
-                      : ''}
-                </span>
-                {s.enabled && (
-                  <button
-                    onClick={() => void rescanSource(s)}
-                    className="text-[#ececec]/40 hover:text-[#ececec]"
-                    title="Rescan this folder"
-                  >
-                    ⟳
-                  </button>
-                )}
-                <button
-                  onClick={() => void forgetSource(s)}
-                  className="text-[#ececec]/40 hover:text-[#ff5d47]"
-                  title="Forget this folder"
-                >
-                  ✕
-                </button>
-              </div>
-            );
-          })}
-          <button
-            onClick={() => void chooseFolder()}
-            className="mt-3 w-full border border-white/[0.14] py-[6px] hover:border-[#ff5d47] hover:text-[#ececec]"
-          >
-            + ADD FOLDER
-          </button>
-          {supportsFolderPicker() && (
-            <button
-              type="button"
-              onClick={() => folderRef.current?.click()}
-              className="mt-2 w-full border border-white/[0.14] py-[6px] text-[#ececec]/70 hover:border-[#ff5d47] hover:text-[#ececec]"
-              title="Load a folder for this visit if Add Folder fails"
-            >
-              IMPORT FOR THIS SESSION
-            </button>
-          )}
-          {videoCache && videoCache.count > 0 && (
-            <div className="mt-3 flex items-center justify-between border-t border-white/[0.06] pt-2 text-[#ececec]/40">
-              <span>
-                BG VIDEO CACHE — {(videoCache.bytes / 1048576).toFixed(0)} MB ({videoCache.count})
-              </span>
-              <button
-                onClick={() =>
-                  void clearVideoCache().then(() => videoCacheStats().then(setVideoCache))
-                }
-                className="hover:text-[#ff5d47]"
-              >
-                CLEAR
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {dropError && (
-        <div role="alert" className="flex items-center justify-center gap-4 p-2 text-sm">
-          <span>{dropError}</span>
-          <button className="underline" onClick={() => folderRef.current?.click()}>
-            Choose a folder for this session
-          </button>
-          <button aria-label="Dismiss drop error" onClick={() => setDropError('')}>
-            ✕
-          </button>
-        </div>
-      )}
-      {pendingNames.length > 0 && (
+      {locked.length > 0 && (
         <button
-          onClick={() => void finishRestore()}
-          className="flex h-[40px] flex-none items-center justify-center gap-2 border-b border-white/[0.09] text-[12px] tracking-[0.14em]"
-          style={{ color: AC, background: AC + '14' }}
+          onClick={restore}
+          className="h-[52px] flex-none bg-warn text-[20px] font-bold text-void"
         >
-          RELOAD SONG LIBRARY “{pendingNames.join(', ').toUpperCase()}” — PRESS ANY KEY OR CLICK,
-          THEN ALLOW ACCESS
+          Reload {locked.join(', ')}: click here or press any key, then allow access
         </button>
       )}
 
@@ -816,274 +683,89 @@ export function SongSelect({
         className="hidden"
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
-          setDropError('');
           e.target.value = '';
+          setFoldersOpen(false);
           void addFiles(files);
         }}
       />
 
       <div className="flex min-h-0 flex-1">
-        <CollectionRail
-          items={railItems}
-          firstPackIndex={firstPackIndex}
-          cursor={railClamped}
-          active={collection}
-          focused={pane === 'rail'}
-          packArt={railArt}
-          onPick={(c, i) => {
-            pickCollection(c, i);
-            setPane('rail');
+        <SongSidebar
+          options={options}
+          collections={collections}
+          cursor={view.side}
+          focused={pane === 'side'}
+          active={collectionId(collection)}
+          packArt={packArtUrl}
+          onOption={(row) => {
+            update({ side: row.id });
+            runOption(row);
           }}
+          onCollection={(row) => showCollection(row, { pane: 'side' })}
         />
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Context bar — where you are, and the two filters that narrow it */}
-          <div className="flex h-[52px] flex-none items-center gap-3 border-b border-white/[0.09] px-[22px]">
-            <span className="font-display text-[17px] font-semibold tracking-[0.08em] uppercase">
-              {collectionLabel(collection)}
+          <div className="flex h-[66px] flex-none items-center gap-4 px-6">
+            <span className="heavy truncate text-[28px]">{collectionLabel(collection)}</span>
+            <span className="text-[19px] whitespace-nowrap text-muted">
+              {shown.length.toLocaleString()} {shown.length === 1 ? 'song' : 'songs'}
             </span>
-            <span className="text-[13px] text-[#ececec]/45 tabular-nums">
-              {shown.length.toLocaleString()} songs
-            </span>
-            <span className="flex-1" />
-            {/* The filter chips double as the FILTERS pane's rows — the same
-                focusStyle cursor as everywhere else when the pane owns ▲▼. */}
-            {(() => {
-              const fring = (r: FilterRow) =>
-                pane === 'filters' && FILTER_ROWS[fcursor] === r
-                  ? focusStyle(true)
-                  : { borderLeft: '3px solid transparent' };
-              return (
-                <>
-                  <button
-                    onClick={() => setFavOnly((v) => !v)}
-                    className="flex h-[30px] items-center gap-2 px-[10px] text-[12px] tracking-[0.08em]"
-                    style={{
-                      ...fring('faves'),
-                      boxShadow:
-                        pane === 'filters' && FILTER_ROWS[fcursor] === 'faves'
-                          ? undefined
-                          : `inset 0 0 0 1px ${favOnly ? AC : 'rgba(255,255,255,.14)'}`,
-                      color: favOnly ? '#ececec' : 'rgba(236,236,236,.6)',
-                      background: favOnly ? AC + '14' : undefined,
-                    }}
-                  >
-                    <span className="opacity-55">FAVES</span>
-                    <span className="font-bold">{favOnly ? '★ ONLY' : 'ALL'}</span>
-                  </button>
-                  {/* Both level bounds, both directions — steppable by mouse
-                      AND by the filters pane (the old chip could only widen). */}
-                  {(
-                    [
-                      ['lvmin', 'MIN', minLv, (d: number) => adjustFilter('lvmin', d)],
-                      ['lvmax', 'MAX', effMaxLv, (d: number) => adjustFilter('lvmax', d)],
-                    ] as const
-                  ).map(([id, label, value, adj]) => (
-                    <div
-                      key={id}
-                      className="flex h-[30px] items-center gap-1 px-[8px] text-[12px] tracking-[0.08em] text-[#ececec]/60"
-                      style={{
-                        ...fring(id),
-                        boxShadow:
-                          pane === 'filters' && FILTER_ROWS[fcursor] === id
-                            ? undefined
-                            : 'inset 0 0 0 1px rgba(255,255,255,.14)',
-                      }}
-                    >
-                      <span className="opacity-55">LV {label}</span>
-                      <button
-                        className="px-[3px] font-bold hover:text-white"
-                        aria-label={`decrease ${label} level`}
-                        onClick={() => adj(-1)}
-                      >
-                        −
-                      </button>
-                      <span className="min-w-[22px] text-center font-bold text-[#ececec] tabular-nums">
-                        {value}
-                      </span>
-                      <button
-                        className="px-[3px] font-bold hover:text-white"
-                        aria-label={`increase ${label} level`}
-                        onClick={() => adj(1)}
-                      >
-                        +
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    onClick={() => {
-                      setSort(SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length]);
-                      setSel(0);
-                    }}
-                    className="flex h-[30px] items-center gap-2 px-[10px] text-[12px] tracking-[0.08em] text-[#ececec]/60 hover:text-[#ececec]"
-                    style={{
-                      ...fring('sort'),
-                      boxShadow:
-                        pane === 'filters' && FILTER_ROWS[fcursor] === 'sort'
-                          ? undefined
-                          : 'inset 0 0 0 1px rgba(255,255,255,.14)',
-                    }}
-                  >
-                    <span className="opacity-55">SORT</span>
-                    <span className="font-bold text-[#ececec]">{sort.toUpperCase()} ▾</span>
-                  </button>
-                  <button
-                    onClick={resetFilters}
-                    className="flex h-[30px] items-center px-[10px] text-[12px] tracking-[0.08em] text-[#ececec]/45 hover:text-[#ff5d47]"
-                    style={fring('reset')}
-                    title="Clear search, level range, faves and sort"
-                  >
-                    ↺
-                  </button>
-                  <button
-                    onClick={() => setPartyOpen((v) => !v)}
-                    className="flex h-[30px] items-center gap-1 px-[10px] font-display text-[12px] tracking-[0.1em]"
-                    style={{
-                      ...fring('party'),
-                      boxShadow:
-                        pane === 'filters' && FILTER_ROWS[fcursor] === 'party'
-                          ? undefined
-                          : `inset 0 0 0 1px ${vsRoom.k === 'in-room' ? 'rgba(89,240,127,.5)' : 'rgba(255,93,71,.5)'}`,
-                      color: vsRoom.k === 'in-room' ? '#59f07f' : AC,
-                    }}
-                    title="Host or join a multiplayer room"
-                  >
-                    PARTY{vsRoom.k === 'in-room' ? ' ●' : ''}
-                  </button>
-                </>
-              );
-            })()}
           </div>
-
-          <SongListHeader diffName={DIFF_SLOT_NAMES[diff]} />
-
           <div
             ref={listRef}
             className="relative min-h-0 flex-1 overflow-hidden"
             onWheel={(e) => {
-              wheelAcc.current += e.deltaY;
-              if (Math.abs(wheelAcc.current) < 30) return;
-              const dir = wheelAcc.current > 0 ? 1 : -1;
-              wheelAcc.current = 0;
-              const n = Math.max(1, shown.length);
-              setSel((prev) => Math.max(0, Math.min(n - 1, Math.min(prev, n - 1) + dir)));
+              wheel.current += e.deltaY;
+              if (Math.abs(wheel.current) < 30) return;
+              const next = sel + Math.sign(wheel.current);
+              wheel.current = 0;
+              if (next >= 0 && next < shown.length) select(next);
             }}
           >
-            <div
-              className="absolute inset-0"
-              style={{
-                maskImage: `linear-gradient(to bottom, ${topFade ? 'transparent' : 'black'} 0, black 8%, black 92%, ${botFade ? 'transparent' : 'black'} 100%)`,
-                WebkitMaskImage: `linear-gradient(to bottom, ${topFade ? 'transparent' : 'black'} 0, black 8%, black 92%, ${botFade ? 'transparent' : 'black'} 100%)`,
-              }}
-            >
-              <div
-                className="absolute inset-x-0 top-0"
-                style={{
-                  height: shown.length * ROW_H + (ROW_H_FOCUSED - ROW_H),
-                  transform: `translateY(${off}px)`,
-                  // Rows sit on a uniform ROW_H grid; the focused row grows
-                  // 4px in each direction over its neighbours instead of
-                  // reflowing the strip, so growing the cursor never shifts
-                  // the rows around it.
-                  transition: scrollAnim ? 'transform .16s ease-out' : 'none',
-                }}
-              >
-                {shown.slice(first, last).map((s, k) => {
-                  const i = first + k;
-                  const focused = i === selClamped;
-                  // The row only GROWS (ROW_H_FOCUSED) while the list owns
-                  // ▲▼ — the -4px seat must match, or the cursor row overlaps
-                  // its neighbour whenever the rail/filters pane has focus.
-                  const grown = focused && pane === 'list';
-                  return (
-                    <div
-                      key={`${s.pack}·${s.key}`}
-                      className="absolute inset-x-0"
-                      style={{ top: i * ROW_H + (grown ? -4 : 0), zIndex: focused ? 1 : 0 }}
-                    >
-                      <SongRow
-                        vm={s}
-                        diff={diff}
-                        focused={focused}
-                        paneFocused={pane === 'list'}
-                        isFav={favs.has(s.key)}
-                        onSelect={() => {
-                          setSel(i);
-                          setPane('list');
-                        }}
-                        onPlay={() => {
-                          setSel(i);
-                          void start();
-                        }}
-                        onToggleFav={() => toggleFav(s.key)}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
+            <div className="absolute inset-x-0 top-0" style={{ transform: `translateY(${off}px)` }}>
+              {shown.slice(first, last).map((s, k) => (
+                <SongRow
+                  key={s.uid}
+                  vm={s}
+                  top={(first + k) * ROW_H}
+                  slot={nearestSlot(s.levels, diff)}
+                  cursor={first + k !== sel ? null : pane === 'list' ? 'on' : 'held'}
+                  fav={isFavorite(s, favs)}
+                  onPick={pickRow}
+                  onPlay={playRow}
+                />
+              ))}
             </div>
 
-            {shown.length === 0 &&
-              !loading &&
-              (() => {
-                // Only offer CLEAR FILTERS when filters are actually the
-                // reason — an empty Favorites collection isn't fixed by it.
-                const filtersActive =
-                  search !== '' || minLv !== 1 || maxLv !== 999 || favOnly || sort !== 'title';
-                return (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center">
-                    <div className="font-display text-[15px] tracking-[0.2em] text-[#ececec]/45">
-                      NOTHING IN {collectionLabel(collection).toUpperCase()}
-                    </div>
-                    {filtersActive ? (
-                      <button
-                        onClick={resetFilters}
-                        className="border px-[14px] py-[6px] text-[12px] tracking-[0.12em]"
-                        style={{ borderColor: AC, color: AC }}
-                      >
-                        CLEAR FILTERS ↺
-                      </button>
-                    ) : (
-                      <div className="text-[12px] tracking-[0.1em] text-[#ececec]/35">
-                        {collection.kind === 'favorites'
-                          ? 'PRESS F ON A SONG (OR CLICK ITS STAR) TO ADD ONE'
-                          : 'NOTHING HERE YET'}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-            {drag && (
-              <div
-                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-[15px] tracking-[0.14em]"
-                style={{ background: 'rgba(11,12,14,.85)', color: AC }}
-              >
-                DROP A SONG FOLDER / PACK
+            {shown.length === 0 && !loading && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-[21px] text-muted">
+                {filtersActive ? (
+                  <>
+                    No songs match your search and level range.
+                    <Button onClick={() => update(NO_FILTERS)}>Clear filters</Button>
+                  </>
+                ) : collection.kind === 'favorites' ? (
+                  'No favorites yet. Press SELECT on a song and choose “Favorite this song”.'
+                ) : (
+                  `Nothing in ${collectionLabel(collection)}.`
+                )}
               </div>
             )}
-
-            {loading && (
-              <div
-                className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4"
-                style={{ background: 'rgba(11,12,14,.82)' }}
-              >
-                <div
-                  className="text-[15px] tracking-[0.18em]"
-                  style={{ color: AC, animation: 'blinkStart 1.4s infinite' }}
-                >
-                  {loading.msg}
-                </div>
-                <div className="h-[3px] w-[300px] overflow-hidden bg-white/[0.12]">
-                  <div
-                    className="h-full transition-[width] duration-150"
-                    style={{
-                      width: loading.frac != null ? `${Math.round(loading.frac * 100)}%` : '100%',
-                      opacity: loading.frac != null ? 1 : 0.25,
-                      background: AC,
-                    }}
-                  />
-                </div>
+            {jumpedTo && (
+              <div className="heavy pointer-events-none absolute top-1/2 left-1/2 max-w-[80%] -translate-1/2 truncate bg-void/90 px-12 py-4 text-[96px] leading-none">
+                {jumpedTo}
+              </div>
+            )}
+            {(dragging || loading) && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-base/90">
+                <span className="heavy text-[30px]">
+                  {loading ? loading.msg : 'Drop a song folder or pack'}
+                </span>
+                {loading?.frac != null && (
+                  <div className="h-[8px] w-[420px] bg-raised">
+                    <div className="h-full bg-ink" style={{ width: `${loading.frac * 100}%` }} />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1091,31 +773,44 @@ export function SongSelect({
 
         <SongInspector
           vm={song}
-          entry={songEntry}
-          diff={diff}
-          isFav={song ? favs.has(song.key) : false}
-          bannerUrl={song?.entry.bannerUrl ?? null}
-          onPickDiff={setDiff}
-          onPlay={() => void start()}
+          slot={slot}
+          scores={records.scores}
+          startLabel={isGuest ? 'Suggest to host' : undefined}
+          onPickSlot={(i) => update({ diff: i })}
+          onStart={() => void start(song)}
         />
       </div>
 
-      {namePromptOpen && <NamePrompt onDone={() => setNamePromptOpen(false)} />}
-
-      {/* The party bar — entry, connecting, roster and transfer, all one
-          docked surface above the legend (never covering content). */}
       <PartyBar
         open={partyOpen}
         onClose={() => setPartyOpen(false)}
         joinCode={joinCode}
         status={
-          isRoomHost && roomBrowse?.phase === 'lobby'
-            ? "You're the host — pick a song and everyone follows."
+          isHost && room.phase === 'lobby'
+            ? "You're the host: pick a song and everyone follows."
             : undefined
         }
       />
+      {!partyOpen && (
+        <KeyLegend
+          actions={legend}
+          note={note}
+          extras={note ? undefined : [{ key: 'S', act: 'Favorite' }]}
+        />
+      )}
 
-      <KeyLegend actions={legend} note={note} />
-    </div>
+      {foldersOpen && (
+        <SongFolders
+          library={library}
+          error={folderError}
+          onAdd={() =>
+            void addFolderFromPicker().then((picked) => !picked && folderRef.current?.click())
+          }
+          onImport={() => folderRef.current?.click()}
+          onClose={() => setFoldersOpen(false)}
+        />
+      )}
+      {namePromptOpen && <NamePrompt onDone={() => setNamePromptOpen(false)} />}
+    </Screen>
   );
 }

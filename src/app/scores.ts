@@ -155,11 +155,3 @@ export function recordPlay(
   save(map);
   return { best, isNewRecord };
 }
-
-/** Global stats across all charts. */
-export function totalStats(): { plays: number; charts: number } {
-  const map = loadScores();
-  let plays = 0;
-  for (const s of Object.values(map)) plays += s.plays;
-  return { plays, charts: Object.keys(map).length };
-}

@@ -1,21 +1,18 @@
 /**
  * The song-select presentation vocabulary is deliberately pure (no React, no
  * DOM) — pin the clear-state derivation and the collection model, which drive
- * the ✓/◔/○ glyphs and the rail counts.
+ * the row marks and the sidebar counts.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  applyCollection,
-  clearState,
-  collectionCounts,
-  packSummaries,
-  sameCollection,
-} from '../src/ui/songSelectUi';
+import { applyCollection, clearState, collectionId, collectionRows } from '../src/ui/songSelectUi';
 import type { SongVM } from '../src/ui/songSelectModel';
 
 const vm = (over: Partial<SongVM>): SongVM => ({
   entry: {} as SongVM['entry'],
+  uid: 'k',
   key: 'k',
+  copyKey: 'k',
+  twin: false,
   title: 'T',
   artist: 'A',
   pack: 'P',
@@ -61,25 +58,25 @@ describe('collections', () => {
     diff: 2,
   };
 
-  it('applyCollection filters each kind consistently with collectionCounts', () => {
-    const counts = collectionCounts(songs, ctx);
-    expect(applyCollection(songs, { kind: 'all' }, ctx)).toHaveLength(counts.all);
-    expect(applyCollection(songs, { kind: 'favorites' }, ctx)).toHaveLength(counts.favorites);
-    expect(applyCollection(songs, { kind: 'uncleared' }, ctx)).toHaveLength(counts.uncleared);
-    expect(applyCollection(songs, { kind: 'unplayed' }, ctx)).toHaveLength(counts.unplayed);
+  it('every sidebar row counts exactly the songs it opens', () => {
+    for (const row of collectionRows(songs, ctx)) {
+      expect(applyCollection(songs, row.collection, ctx), row.id).toHaveLength(row.count);
+    }
   });
 
-  it('packless songs group under the — pack everywhere', () => {
-    // localeCompare puts the em-dash before letters — deterministic is what matters.
-    expect(packSummaries(songs).map((p) => p.pack)).toEqual(['—', 'P1', 'P2']);
-    expect(applyCollection(songs, { kind: 'pack', pack: '—' }, ctx).map((s) => s.key)).toEqual([
-      'c',
+  it('lists the smart collections, then packs A to Z', () => {
+    expect(collectionRows(songs, ctx).map((r) => [r.id, r.count])).toEqual([
+      ['all', 3],
+      ['favorites', 1],
+      ['uncleared', 0],
+      ['unplayed', 2],
+      ['pack:No pack', 1],
+      ['pack:P1', 1],
+      ['pack:P2', 1],
     ]);
   });
 
-  it('sameCollection compares packs by name', () => {
-    expect(sameCollection({ kind: 'pack', pack: 'X' }, { kind: 'pack', pack: 'X' })).toBe(true);
-    expect(sameCollection({ kind: 'pack', pack: 'X' }, { kind: 'pack', pack: 'Y' })).toBe(false);
-    expect(sameCollection({ kind: 'all' }, { kind: 'pack', pack: 'X' })).toBe(false);
+  it('collectionId tells packs from smart collections of the same name', () => {
+    expect(collectionId({ kind: 'pack', pack: 'all' })).not.toBe(collectionId({ kind: 'all' }));
   });
 });

@@ -1,10 +1,8 @@
 /**
- * Replays: the pad-name heuristic (padDetect) and the engine guarantee
- * everything rests on — feeding a recorded (t, track, up) log through
+ * Replays: the engine guarantee everything rests on — feeding a recorded (t, track, up) log through
  * Judge.step reproduces the exact same judgments (deterministic replay).
  */
 import { describe, expect, it } from 'vitest';
-import { DANCE_PAD_ID_MARKERS, looksLikeDancePad } from '../src/input/padDetect';
 import { Judge } from '../src/gameplay/judge';
 import { NoteData } from '../src/notes/noteData';
 import { TimingData } from '../src/timing/timingData';
@@ -17,35 +15,6 @@ import {
   type TapNote,
 } from '../src/notes/noteTypes';
 import type { ReplayEvent } from '../src/net/protocol';
-
-describe('looksLikeDancePad', () => {
-  it('matches known dance-pad names case-insensitively', () => {
-    for (const id of [
-      'L-Tek USB Pad',
-      'StepManiaX Dedicated Cabinet',
-      'RE:Flex Dance Pad',
-      'Cobalt Flux',
-      'Generic DANCE PAD',
-      'FSR Mini Pad',
-      'DDR Controller',
-      'PIUIO interface',
-    ]) {
-      expect(looksLikeDancePad(id)).toBe(true);
-    }
-  });
-
-  it('does not match ordinary controllers', () => {
-    for (const id of ['Xbox 360 Controller', 'DualSense Wireless', 'Generic USB Joystick', '']) {
-      expect(looksLikeDancePad(id)).toBe(false);
-    }
-  });
-
-  it('every documented marker actually matches', () => {
-    for (const marker of DANCE_PAD_ID_MARKERS) {
-      expect(looksLikeDancePad(`prefix ${marker.toUpperCase()} suffix`)).toBe(true);
-    }
-  });
-});
 
 // ---- Deterministic replay: recorded events reproduce the same judgments -----
 

@@ -26,6 +26,7 @@ import { parseSimfile } from '../parse/loader';
 import { columnAnglesFor } from '../render/columns';
 import type { Feedback } from '../render/fieldConfig';
 import { beatTimes, GpuNoteField } from '../render/gpu/gpuNoteField';
+import { loadFieldFonts } from '../render/gpu/text';
 import { buildAttractConfig } from '../render/attractConfig';
 import { makeBenchSsc, type BenchChartOpts } from './benchChart';
 
@@ -742,7 +743,7 @@ export async function runBenchmark(opts: RunOptions): Promise<BenchResult> {
   const scenarios = opts.scenarios ?? BENCH_SCENARIOS;
   // Text sprites bake against the loaded web fonts; wait so a mid-run font
   // arrival doesn't invalidate every sprite cache and skew one scenario.
-  await document.fonts.ready.catch(() => undefined);
+  await loadFieldFonts();
   const device = await collectDeviceInfo();
   const refreshMs = await measureRefreshMs(opts.signal);
 

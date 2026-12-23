@@ -9,7 +9,7 @@
  * decoded-buffer cache. Every failure is silent (no preview) — it's a nicety,
  * never blocking.
  */
-import { type LibraryEntry, readSongAudio } from '../io/songFiles';
+import { entryUid, type LibraryEntry, readSongAudio } from '../io/songFiles';
 import type { Song } from '../song/song';
 import { anchorSyncFromOutput } from './clock';
 import { previewWindow } from './previewWindow';
@@ -46,10 +46,9 @@ function cache(key: string, buf: AudioBuffer): void {
   }
 }
 
-/** Cache key for a library entry (song folder path — names collide across packs). */
-function entryKey(entry: LibraryEntry): string {
-  return entry.files[0]?.webkitRelativePath || entry.sourceName;
-}
+/** Cache key for a library entry — its identity, never its title: same-named
+ *  songs from different folders must not play each other's audio. */
+const entryKey = entryUid;
 
 /** Is this entry's audio already decoded (a preview would start instantly)? */
 export function previewCached(entry: LibraryEntry): boolean {

@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { rawGamepadSupported } from '../input/inputBus';
 import { loadJson, saveJson } from '../app/storage';
-import { STEP_AC as AC } from './Stage';
+import { Button } from './kit';
 
 const DISMISS_KEY = 'notefield.rawGamepadHint.dismissed.v1';
 const SUPPORTED = rawGamepadSupported();
@@ -53,23 +53,17 @@ export function RawGamepadHint() {
 
   return (
     <div
-      className="fixed left-1/2 top-[68px] z-[80] flex max-w-[92vw] -translate-x-1/2 items-start gap-3 border border-white/[0.16] bg-[#0b0c0e]/95 px-4 py-2.5 font-grotesk text-[12px] leading-relaxed tracking-[0.02em] text-[#ececec]/80 shadow-[0_6px_24px_rgba(0,0,0,0.5)]"
+      className="fixed top-4 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-5 bg-ink py-3 pr-3 pl-5 font-display text-[17px] text-void"
       role="status"
     >
-      <span style={{ color: AC }}>⚡</span>
-      <span className="max-w-[560px]">
-        Lower-latency controller input is available. Enable{' '}
-        <code className="text-[#ececec]">chrome://flags/#gamepad-raw-input-change-event</code> (or
-        the <code className="text-[#ececec]">edge://</code> equivalent) and relaunch. Test it under
-        Options → Display → Test input quantization.
+      <span className="max-w-[600px]">
+        Your pad can respond faster. Turn on{' '}
+        <span className="font-bold">chrome://flags/#gamepad-raw-input-change-event</span> and
+        restart the browser.
       </span>
-      <button
-        onClick={dismiss}
-        title="Dismiss"
-        className="ml-1 flex-none px-1 text-[#ececec]/45 hover:text-[#ececec]"
-      >
-        ✕
-      </button>
+      <Button className="text-ink" tabIndex={-1} onClick={dismiss}>
+        Got it
+      </Button>
     </div>
   );
 }

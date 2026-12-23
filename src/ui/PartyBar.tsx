@@ -1,29 +1,20 @@
 /**
- * The party bar (design 6a) — ONE docked surface for multiplayer, replacing
- * the entry modal (MultiplayerPanel), the floating roster dock (RoomDock) and
- * the full-screen connecting overlay (RoomJoinOverlay). It sits above the key
- * legend, full width, never covering content, and everything multiplayer is a
- * STATE of this bar:
+ * Multiplayer, docked above the key legend on every menu: hosting or joining,
+ * connecting, and then the roster. It never covers the screen it's on.
  *
- *   · entry   — HOST / JOIN side by side; the join code is pressed as arrows
- *               right in the bar. No modal opens.
- *   · busy    — creating / connecting, with its message inline.
- *   · error   — the message plus TRY AGAIN / DISMISS.
- *   · in-room — every player is a card (name · picked difficulty · state), so
- *               the room's situation is legible at a glance, plus the code,
- *               COPY LINK, suggestions and LEAVE. A guest's song transfer
- *               shows as a progress strip in the same bar — browsing is never
- *               blocked.
- *
- * The bar reads roomStore directly, so any screen can mount it and the party
- * never jumps to a different place.
+ * It reads roomStore directly, so any screen can mount it. When a screen opens
+ * it (`open`), it takes the pad and shows its own key legend: capture-phase
+ * handlers keep the screen underneath from reacting too.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { keyboardRole } from '../input/inputBus';
+import type { ControlRole } from '../input/controls';
+import { menuRole } from '../input/menuControls';
 import type { PlayerState } from '../net/roomPeer';
-import { CODE_ARROWS, CODE_LENGTH, type VersusChartMeta } from '../net/versus';
+import { CODE_ARROWS, CODE_LENGTH } from '../net/versus';
 import { difficultyToString } from '../song/difficulty';
 import { difficultyColor } from './difficultyUi';
+import { Button } from './kit';
+import { KeyLegend, type LegendActions } from './KeyLegend';
 import { CodeArrows, PadArrow } from './PadArrow';
 import {
   dismissRoomError,
@@ -36,108 +27,65 @@ import {
   transferHostTo,
 } from './roomStore';
 
-const AC = '#ff5d47';
-const READY = '#59f07f';
-const DONE = '#37d5ff'; // the system cyan (difficulty slot 0)
+/** Rooms hold eight; the bar fits this many cards. */
+const CARDS = 4;
+const ARROW: Partial<Record<ControlRole, string>> = { left: 'L', down: 'D', up: 'U', right: 'R' };
 
 /** Auto-join dedupe across StrictMode's dev double-mount. */
 const autoJoined = new Set<string>();
 
-export function CopyInviteButton({ code }: { code: string }) {
+function CopyLink({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <button
+    <Button
+      tabIndex={-1}
+      className="h-[34px]! px-3! text-[16px]!"
       onClick={() =>
-        void navigator.clipboard
-          ?.writeText(`${location.origin}/?join=${code}`)
-          .then(() => setCopied(true))
-          .catch(() => {})
+        void navigator.clipboard?.writeText(`${location.origin}/?join=${code}`).then(
+          () => setCopied(true),
+          () => {},
+        )
       }
-      className="flex-none border px-2.5 py-[3px] text-[10px] font-bold tracking-[0.1em] whitespace-nowrap transition-colors"
-      style={{
-        borderColor: copied ? READY : AC + '80',
-        color: copied ? READY : '#ececec',
-        background: copied ? READY + '14' : AC + '12',
-      }}
     >
-      {copied ? '✓ COPIED' : 'COPY LINK'}
-    </button>
-  );
-}
-
-function DiffChip({ pick }: { pick: VersusChartMeta | null }) {
-  if (!pick)
-    return (
-      <span className="font-display text-[10px] tracking-[0.06em] text-[#ececec]/35">
-        CHOOSING…
-      </span>
-    );
-  const name = difficultyToString(pick.difficulty);
-  const color = difficultyColor(name);
-  return (
-    <span
-      className="border px-1.5 py-px font-display text-[10px] font-bold tracking-[0.06em] uppercase whitespace-nowrap"
-      style={{ borderColor: color, color }}
-    >
-      {name} {pick.meter}
-    </span>
+      {copied ? 'Copied' : 'Copy link'}
+    </Button>
   );
 }
 
 function PlayerCard({ p, you, canPromote }: { p: PlayerState; you: boolean; canPromote: boolean }) {
-  const host = p.id === 0;
-  const state = p.left ? 'LEFT' : p.done ? 'DONE' : p.ready ? 'READY' : 'NOT READY';
-  const stateColor = state === 'READY' ? READY : state === 'DONE' ? DONE : 'rgba(236,236,236,.5)';
-  const lit = state === 'READY' || state === 'DONE';
+  const difficulty = p.pick && difficultyToString(p.pick.difficulty);
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col gap-[5px] px-3 py-[10px]"
-      style={{
-        background: lit ? `${stateColor}14` : 'rgba(255,255,255,.025)',
-        boxShadow: lit
-          ? `inset 0 0 0 1px ${stateColor}59`
-          : 'inset 0 0 0 1px rgba(255,255,255,.07)',
-      }}
+      className={`flex min-w-0 flex-1 flex-col justify-center gap-1 border-l-[7px] bg-raised px-4 ${
+        p.ready || p.done ? 'border-good' : 'border-line'
+      }`}
     >
-      <div className="flex items-center gap-[7px]">
-        <span
-          className="h-[7px] w-[7px] flex-none rounded-full"
-          style={{ background: lit ? stateColor : 'rgba(236,236,236,.28)' }}
-        />
-        <span
-          className={`min-w-0 flex-1 truncate text-[14px] ${p.left ? 'line-through opacity-45' : ''}`}
-          style={{ fontWeight: you ? 700 : 400, color: you ? '#ececec' : 'rgba(236,236,236,.82)' }}
-        >
-          {p.name}
+      <div className="flex items-baseline gap-2">
+        <span className="truncate text-[21px] font-bold">{p.name}</span>
+        <span className="text-[16px] whitespace-nowrap text-muted">
+          {[p.id === 0 && 'host', you && 'you'].filter(Boolean).join(', ')}
         </span>
-        {(host || you) && (
-          <span
-            className="text-[9px] font-bold tracking-[0.16em]"
-            style={{ color: host ? '#ffcf3d' : 'rgba(236,236,236,.35)' }}
-          >
-            {host && you ? 'HOST · YOU' : host ? 'HOST' : 'YOU'}
-          </span>
-        )}
       </div>
-      <div className="flex items-center gap-2">
-        <DiffChip pick={p.pick} />
-        <span className="flex-1" />
-        {canPromote && !host && !you && !p.left && (
+      <div className="flex items-center gap-3 whitespace-nowrap">
+        {p.pick && difficulty ? (
+          <span className="font-bold" style={{ color: difficultyColor(difficulty) }}>
+            {difficulty} {p.pick.meter}
+          </span>
+        ) : (
+          <span className="text-muted">Choosing</span>
+        )}
+        <span className={p.ready || p.done ? 'font-bold text-good' : 'text-muted'}>
+          {p.done ? 'Done' : p.ready ? 'Ready' : 'Not ready'}
+        </span>
+        {canPromote && p.id !== 0 && !you && (
           <button
+            tabIndex={-1}
             onClick={() => transferHostTo(p.id)}
-            title={`Make ${p.name} the host`}
-            className="flex-none border px-1.5 py-px text-[9px] font-bold tracking-[0.12em] whitespace-nowrap text-[#ececec]/70 hover:text-[#ececec]"
-            style={{ borderColor: AC + '80' }}
+            className="text-[16px] text-muted underline hover:text-ink"
           >
-            MAKE HOST
+            Make host
           </button>
         )}
-        <span
-          className="font-display text-[11px] font-bold tracking-[0.12em]"
-          style={{ color: stateColor }}
-        >
-          {state}
-        </span>
       </div>
     </div>
   );
@@ -149,25 +97,21 @@ export function PartyBar({
   joinCode,
   status,
 }: {
-  /** Show the idle ENTRY state (host/join). In-room/busy/error always show. */
+  /** Take the pad, and show Host / Join when there's no room yet. */
   open?: boolean;
   onClose?: () => void;
-  /** Room code from a ?join= share link — auto-joins on mount. */
+  /** Room code from a ?join= share link — joined on mount. */
   joinCode?: string;
-  /** The owning screen's one-line situation report for the in-room state. */
+  /** One line from the screen about what the room is waiting for. */
   status?: string;
 }) {
   const vs = useSyncExternalStore(subscribeRoom, roomState);
-  const [entry, setEntry] = useState<{ k: 'menu'; sel: 0 | 1 } | { k: 'enter'; code: string }>({
-    k: 'menu',
-    sel: 0,
-  });
-  const entryRef = useRef(entry);
-  entryRef.current = entry;
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const [joining, setJoining] = useState(false);
+  /** 0 = host, 1 = join. */
+  const [choice, setChoice] = useState(0);
+  const [code, setCode] = useState('');
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
-  // A ?join= share link goes straight to connecting (once, StrictMode-safe).
   useEffect(() => {
     if (joinCode && !autoJoined.has(joinCode)) {
       autoJoined.add(joinCode);
@@ -175,452 +119,209 @@ export function PartyBar({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const entryVisible = open && vs.k === 'idle';
-
-  // While the ENTRY state is up, the bar owns the pad: ◀▶ switches HOST/JOIN,
-  // arrows type the code, START confirms, SELECT closes. Capture-phase +
-  // stopPropagation so the screen underneath doesn't also react.
   useEffect(() => {
-    if (!entryVisible) return;
-    const ARROW_KEY: Record<string, string> = {
-      ArrowLeft: 'L',
-      ArrowDown: 'D',
-      ArrowUp: 'U',
-      ArrowRight: 'R',
-    };
-    const onKey = (e: KeyboardEvent) => {
-      // The bar is docked, not modal — the screen (and its search box) stays
-      // live. Never steal keys aimed at a text field.
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      // confirm/back honor custom keybinds (e.g. a pad adapter), not just Enter.
-      const role = keyboardRole(e.code);
-      const isConfirm = e.key === 'Enter' || role === 'confirm';
-      const isBack = e.key === 'Escape' || e.key === 'Shift' || e.key === 'Tab' || role === 'back';
-      const arrow = ARROW_KEY[e.key];
-      if (!isConfirm && !isBack && !arrow) return;
-      if (roomState().k !== 'idle') return; // handing off — swallow strays
-      e.preventDefault();
-      e.stopPropagation();
-      const s = entryRef.current;
-      if (isBack) {
-        // Code entry: SELECT deletes the last arrow (a mistyped code doesn't
-        // cost the whole thing); empty → back to the menu; menu → close.
-        if (s.k === 'enter') {
-          if (s.code.length > 0) setEntry({ k: 'enter', code: s.code.slice(0, -1) });
-          else setEntry({ k: 'menu', sel: 1 });
-        } else {
-          onCloseRef.current?.();
-        }
-        return;
-      }
-      if (s.k === 'menu') {
-        if (arrow === 'L' || arrow === 'R') setEntry({ k: 'menu', sel: s.sel === 0 ? 1 : 0 });
-        else if (isConfirm) {
-          if (s.sel === 0) void hostRoom();
-          else setEntry({ k: 'enter', code: '' });
-        }
-        return;
-      }
-      if (arrow) {
-        const code = s.code + arrow;
-        if (code.length >= CODE_LENGTH) void joinRoomByCode(code);
-        else setEntry({ k: 'enter', code });
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [entryVisible]);
-
-  // While the bar is SUMMONED (open) in a non-idle state, START takes the
-  // primary action — cancel/dismiss, or (twice, to be safe) leave the room —
-  // and SELECT puts the pad back on the screen. This is the pad path the old
-  // mouse-only dock never had.
-  const [confirmLeave, setConfirmLeave] = useState(false);
-  const focusedActions = open && vs.k !== 'idle';
+    if (!open) setConfirmLeave(false);
+  }, [open]);
   useEffect(() => {
-    if (!focusedActions) {
-      setConfirmLeave(false);
-      return;
+    if (!confirmLeave) return;
+    const t = setTimeout(() => setConfirmLeave(false), 2500);
+    return () => clearTimeout(t);
+  }, [confirmLeave]);
+
+  const typeArrow = (arrow: string) => {
+    const next = code + arrow;
+    if (next.length < CODE_LENGTH) setCode(next);
+    else {
+      setCode('');
+      setJoining(false);
+      void joinRoomByCode(next);
     }
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      const role = keyboardRole(e.code);
-      const isConfirm = e.key === 'Enter' || role === 'confirm';
-      const isBack = e.key === 'Escape' || e.key === 'Shift' || e.key === 'Tab' || role === 'back';
-      if (!isConfirm && !isBack) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (isBack) {
-        setConfirmLeave(false);
-        onCloseRef.current?.();
-        return;
-      }
-      const now = roomState();
+  };
+  const choose = (which: number) => {
+    if (which === 0) void hostRoom();
+    else setJoining(true);
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+    const role = menuRole(e);
+    if (!role) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // Every press here counts — a held arrow must not type a room code.
+    if (e.repeat) return;
+    const arrow = ARROW[role];
+    const now = roomState();
+    if (now.k === 'idle') {
+      if (joining) {
+        if (arrow) typeArrow(arrow);
+        else if (role === 'back') {
+          // SELECT undoes an arrow at a time, then leaves the code entry.
+          if (code) setCode(code.slice(0, -1));
+          else setJoining(false);
+        }
+      } else if (role === 'left' || role === 'right') setChoice(1 - choice);
+      else if (role === 'confirm') choose(choice);
+      else if (role === 'back') onClose?.();
+    } else if (role === 'back') onClose?.();
+    else if (role === 'confirm') {
       if (now.k === 'busy') leaveRoom();
       else if (now.k === 'error') dismissRoomError();
-      else if (now.k === 'in-room') {
-        if (confirmLeave) {
-          leaveRoom();
-          onCloseRef.current?.();
-        } else {
-          setConfirmLeave(true);
-          window.setTimeout(() => setConfirmLeave(false), 2500);
-        }
+      else if (!confirmLeave) setConfirmLeave(true);
+      else {
+        leaveRoom();
+        onClose?.();
       }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [focusedActions, confirmLeave]);
+    }
+  };
+  const onKeyRef = useRef(onKey);
+  onKeyRef.current = onKey;
+  useEffect(() => {
+    if (!open) return;
+    const listener = (e: KeyboardEvent) => onKeyRef.current(e);
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
+  }, [open]);
 
   if (vs.k === 'idle' && !open) return null;
 
-  const accent = vs.k === 'error' ? '#ff5c5c' : vs.k === 'busy' ? '#ffcf3d' : AC;
-
-  const suggestions = roomSuggestions();
-  const transfer = vs.k === 'in-room' && vs.follow.k === 'resolving' ? vs.follow : null;
-  // A guest's transfer/load FAILURE must be visible, not a silent flip back to
-  // the suggestions panel (the old blocking overlay used to carry this).
-  const followError = vs.k === 'in-room' && vs.follow.k === 'error' ? vs.follow : null;
+  let body;
+  let legend: LegendActions = { select: 'Close' };
+  if (vs.k === 'idle') {
+    legend = joining
+      ? { updown: 'Type', leftright: 'Type', select: code ? 'Undo' : 'Back' }
+      : { leftright: 'Host or join', start: 'Confirm', select: 'Close' };
+    body = joining ? (
+      <>
+        <Title sub="SELECT undoes the last arrow">Enter room code</Title>
+        <div className="flex flex-1 items-center gap-3">
+          {code && <CodeArrows code={code} size={44} gap={12} />}
+          {Array.from({ length: CODE_LENGTH - code.length }, (_, i) => (
+            <span key={i} className="mx-[14px] h-[14px] w-[14px] rounded-full bg-line" />
+          ))}
+        </div>
+        {CODE_ARROWS.map((a) => (
+          <Button key={a} tabIndex={-1} onClick={() => typeArrow(a)}>
+            <PadArrow dir={a} size={22} />
+          </Button>
+        ))}
+      </>
+    ) : (
+      <>
+        <Title sub="A room lasts as long as you like">Play together</Title>
+        {[
+          ['Host a room', 'You get a code and a link to share'],
+          ['Join with a code', 'Step the six arrows on the host’s screen'],
+        ].map(([label, hint], i) => (
+          <button
+            key={label}
+            tabIndex={-1}
+            onClick={() => choose(i)}
+            className={`flex h-[84px] flex-1 flex-col justify-center px-6 text-left ${
+              choice === i ? 'bg-armed text-void' : 'bg-raised hover:bg-line'
+            }`}
+          >
+            <span className="heavy text-[25px] leading-tight">{label}</span>
+            <span className={choice === i ? '' : 'text-muted'}>{hint}</span>
+          </button>
+        ))}
+        <Button tabIndex={-1} onClick={onClose}>
+          Close
+        </Button>
+      </>
+    );
+  } else if (vs.k !== 'in-room') {
+    legend = { start: vs.k === 'error' ? 'Dismiss' : 'Cancel', select: 'Close' };
+    body = (
+      <>
+        <Title>{vs.k === 'busy' ? 'Connecting' : 'That didn’t work'}</Title>
+        <span className={`flex-1 text-[21px] ${vs.k === 'error' ? 'text-warn' : 'text-muted'}`}>
+          {vs.message}
+        </span>
+        <Button tabIndex={-1} onClick={vs.k === 'error' ? dismissRoomError : leaveRoom}>
+          {vs.k === 'error' ? 'Dismiss' : 'Cancel'}
+        </Button>
+      </>
+    );
+  } else {
+    const { room, follow } = vs;
+    legend = { start: confirmLeave ? 'Leave the room' : 'Leave room', select: 'Close' };
+    const here = room.players.filter((p) => !p.left);
+    // Always include yourself, even as the eighth to join.
+    const self = here.findIndex((p) => p.id === room.selfId);
+    const cards = here.slice(0, CARDS);
+    if (self >= CARDS) cards[CARDS - 1] = here[self];
+    body = (
+      <>
+        <div className="flex flex-none flex-col gap-2">
+          <CodeArrows code={room.code} size={28} gap={8} />
+          <CopyLink code={room.code} />
+        </div>
+        <div className="flex h-[84px] min-w-0 flex-1 gap-3">
+          {cards.map((p) => (
+            <PlayerCard
+              key={p.id}
+              p={p}
+              you={p.id === room.selfId}
+              canPromote={room.isHost && room.phase === 'lobby'}
+            />
+          ))}
+          {here.length > cards.length && (
+            <span className="self-center font-bold">+{here.length - cards.length}</span>
+          )}
+        </div>
+        <div className="flex w-[330px] flex-none flex-col gap-1 leading-snug">
+          {follow.k === 'error' ? (
+            <span className="text-warn">
+              Couldn’t get the song: {follow.message} You’ll rejoin on the next pick.
+            </span>
+          ) : follow.k === 'resolving' ? (
+            <>
+              <span className="text-warn">{follow.message}</span>
+              {follow.progress !== undefined && (
+                <div className="h-[8px] bg-raised">
+                  <div
+                    className="h-full bg-warn"
+                    style={{ width: `${Math.min(1, follow.progress) * 100}%` }}
+                  />
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {status && <span className="font-semibold text-warn">{status}</span>}
+              {roomSuggestions()
+                .slice(0, status ? 1 : 3)
+                .map((s) => (
+                  <span key={s.id} className="truncate text-muted">
+                    {s.name} wants <span className="text-ink">{s.title}</span>
+                  </span>
+                ))}
+            </>
+          )}
+        </div>
+        <Button tabIndex={-1} primary={confirmLeave} onClick={leaveRoom}>
+          {confirmLeave ? 'START again to leave' : 'Leave room'}
+        </Button>
+      </>
+    );
+  }
 
   return (
-    <div
-      className="flex h-[112px] flex-none items-center gap-5 px-6"
-      style={{ borderTop: `2px solid ${accent}`, background: '#0e0f12' }}
-    >
-      {/* ── idle: the whole entry, inline ─────────────────────────────────── */}
-      {vs.k === 'idle' && (
-        <>
-          <div className="w-[200px] flex-none">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-white/30" />
-              <span
-                className="font-display text-[11px] font-bold tracking-[0.24em]"
-                style={{ color: AC }}
-              >
-                MULTIPLAYER
-              </span>
-            </div>
-            <div className="mt-2 font-display text-[17px] font-bold">PLAY TOGETHER</div>
-            <div className="mt-1 text-[11px] tracking-[0.1em] text-[#ececec]/40">
-              THE ROOM LASTS ACROSS SONGS
-            </div>
-          </div>
+    <>
+      <div className="flex h-[120px] flex-none items-center gap-6 border-t-[6px] border-armed bg-panel px-8">
+        {body}
+      </div>
+      {open && <KeyLegend actions={legend} />}
+    </>
+  );
+}
 
-          {entry.k === 'menu' ? (
-            <div className="flex min-w-0 flex-1 gap-[10px]">
-              {(
-                [
-                  ['HOST A ROOM ▸', 'Get a 6-arrow code + invite link friends join with.'],
-                  ['JOIN WITH CODE', 'Press the 6 arrows from the host’s screen.'],
-                ] as const
-              ).map(([label, hint], i) => {
-                const on = entry.sel === i;
-                return (
-                  <button
-                    key={label}
-                    onClick={() => {
-                      if (i === 0) void hostRoom();
-                      else setEntry({ k: 'enter', code: '' });
-                    }}
-                    className="flex min-w-0 flex-1 flex-col justify-center gap-1 px-4 py-2 text-left"
-                    style={{
-                      background: on
-                        ? 'linear-gradient(90deg, rgba(255,93,71,.26), rgba(255,93,71,.05))'
-                        : 'rgba(255,255,255,.025)',
-                      boxShadow: on
-                        ? 'inset 0 0 0 1px rgba(255,93,71,.55)'
-                        : 'inset 0 0 0 1px rgba(255,255,255,.10)',
-                    }}
-                  >
-                    <span
-                      className="font-display text-[14px] font-bold tracking-[0.14em]"
-                      style={{ color: on ? AC : '#ececec' }}
-                    >
-                      {label}
-                    </span>
-                    <span className="truncate text-[12px] text-[#ececec]/55">{hint}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-5">
-              <span className="font-display text-[12px] tracking-[0.2em] text-[#ececec]/55">
-                ENTER ROOM CODE
-              </span>
-              <div className="flex h-[36px] items-center gap-2">
-                {entry.code.length > 0 && <CodeArrows code={entry.code} size={28} gap={7} />}
-                {Array.from({ length: CODE_LENGTH - entry.code.length }).map((_, i) => (
-                  <span
-                    key={i}
-                    className="inline-block h-[6px] w-[6px] rounded-full bg-[#ececec]/25"
-                  />
-                ))}
-              </div>
-              <div className="flex gap-2">
-                {CODE_ARROWS.map((a) => (
-                  <button
-                    key={a}
-                    onClick={() => {
-                      const code = entry.code + a;
-                      if (code.length >= CODE_LENGTH) void joinRoomByCode(code);
-                      else setEntry({ k: 'enter', code });
-                    }}
-                    className="flex items-center justify-center border border-white/15 px-3 py-1.5 text-[#ececec]/85 hover:border-[#ff5d47] hover:text-[#ececec]"
-                  >
-                    <PadArrow dir={a} size={18} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="flex w-[190px] flex-none flex-col items-end gap-2">
-            <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 font-display text-[11px] tracking-[0.12em] text-[#ececec]/40">
-              {/* Keycap + verb pairs stay atomic so the 190px column wraps
-                  BETWEEN hints, never inside one. */}
-              {entry.k === 'enter' ? (
-                <>
-                  <span className="whitespace-nowrap">PRESS THE 6 ARROWS</span>
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <span className="inline-flex h-[18px] min-w-[24px] items-center justify-center border border-white/[0.18] px-1 text-[10px] text-[#ececec]">
-                      SELECT
-                    </span>
-                    UNDO
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <span className="inline-flex h-[18px] min-w-[24px] items-center justify-center border border-white/[0.18] px-1 text-[10px] text-[#ececec]">
-                      ◀▶
-                    </span>
-                    CHOOSE
-                  </span>
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <span className="inline-flex h-[18px] min-w-[24px] items-center justify-center border border-white/[0.18] px-1 text-[10px] text-[#ececec]">
-                      START
-                    </span>
-                    CONFIRM
-                  </span>
-                </>
-              )}
-            </span>
-            <button
-              onClick={() => onCloseRef.current?.()}
-              className="flex h-[30px] items-center px-3 font-display text-[11px] tracking-[0.12em] text-[#ececec]/60 hover:text-[#ececec]"
-              style={{ boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.16)' }}
-            >
-              CLOSE ✕
-            </button>
-          </div>
-        </>
-      )}
-
-      {/* ── busy / error ──────────────────────────────────────────────────── */}
-      {(vs.k === 'busy' || vs.k === 'error') && (
-        <>
-          <div className="w-[200px] flex-none">
-            <div className="flex items-center gap-2">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{
-                  background: accent,
-                  animation: vs.k === 'busy' ? 'blinkStart 1.4s infinite' : undefined,
-                }}
-              />
-              <span
-                className="font-display text-[11px] font-bold tracking-[0.24em]"
-                style={{ color: accent }}
-              >
-                {vs.k === 'busy' ? 'CONNECTING' : 'ROOM ERROR'}
-              </span>
-            </div>
-            <div className="mt-2 font-display text-[17px] font-bold">
-              {vs.k === 'busy' ? 'ONE MOMENT' : 'THAT DIDN’T WORK'}
-            </div>
-          </div>
-          <div
-            className="min-w-0 flex-1 text-[14px] leading-[1.5]"
-            style={{ color: vs.k === 'error' ? '#ff5c5c' : 'rgba(236,236,236,.7)' }}
-          >
-            {vs.message}
-          </div>
-          <div className="flex w-[190px] flex-none flex-col items-end gap-2">
-            {focusedActions && (
-              <span className="font-display text-[11px] tracking-[0.12em] text-[#ececec]/40">
-                <span className="mr-1 inline-flex h-[18px] min-w-[24px] items-center justify-center border border-white/[0.18] px-1 text-[10px] text-[#ececec]">
-                  START
-                </span>
-                {vs.k === 'error' ? 'DISMISS' : 'CANCEL'}
-              </span>
-            )}
-            <button
-              onClick={vs.k === 'error' ? dismissRoomError : leaveRoom}
-              className="flex h-[34px] w-[160px] items-center justify-center font-display text-[12px] tracking-[0.12em] text-[#ececec]/70 hover:text-[#ececec]"
-              style={{ boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.16)' }}
-            >
-              {vs.k === 'error' ? 'DISMISS ✕' : 'CANCEL ✕'}
-            </button>
-          </div>
-        </>
-      )}
-
-      {/* ── in-room: the roster, legible at a glance ──────────────────────── */}
-      {vs.k === 'in-room' && (
-        <>
-          <div className="w-[200px] flex-none">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full" style={{ background: READY }} />
-              <span
-                className="font-display text-[11px] font-bold tracking-[0.24em]"
-                style={{ color: AC }}
-              >
-                ROOM
-              </span>
-            </div>
-            <div className="mt-[9px] text-[#ececec]">
-              <CodeArrows code={vs.room.code} size={20} gap={7} />
-            </div>
-            <div className="mt-[7px] flex items-center gap-2">
-              <CopyInviteButton code={vs.room.code} />
-              <span className="text-[11px] tracking-[0.1em] text-[#ececec]/40">
-                {vs.room.players.filter((p) => !p.left).length}P
-              </span>
-            </div>
-          </div>
-
-          {(() => {
-            // Rooms hold up to 8; the bar fits 4 cards. YOU must always be one
-            // of them (a 6th joiner has to see their own state), and the rest
-            // are summarized in a +N chip so nobody silently vanishes.
-            const active = vs.room.players.filter((p) => !p.left);
-            let shown = active.slice(0, 4);
-            const selfIdx = active.findIndex((p) => p.id === vs.room.selfId);
-            if (selfIdx >= 4) shown = [...active.slice(0, 3), active[selfIdx]];
-            const hidden = active.length - shown.length;
-            return (
-              <div className="flex min-w-0 flex-1 items-stretch gap-[10px]">
-                {shown.map((p) => (
-                  <PlayerCard
-                    key={p.id}
-                    p={p}
-                    you={p.id === vs.room.selfId}
-                    canPromote={vs.room.isHost && vs.room.phase === 'lobby'}
-                  />
-                ))}
-                {hidden > 0 && (
-                  <div className="flex w-[52px] flex-none items-center justify-center font-display text-[13px] font-bold text-[#ececec]/50">
-                    +{hidden}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-          <div className="flex w-[280px] flex-none flex-col gap-[6px]">
-            {followError ? (
-              <>
-                <div className="font-display text-[10px] tracking-[0.2em] text-[#ff5c5c]">
-                  COULDN&apos;T GET THE SONG
-                </div>
-                <div className="text-[12px] leading-[1.4] text-[#ff5c5c]">
-                  {followError.message}
-                </div>
-                <div className="text-[11px] tracking-[0.08em] text-[#ececec]/45">
-                  You&apos;ll rejoin on the host&apos;s next pick.
-                </div>
-              </>
-            ) : transfer ? (
-              <>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-display text-[10px] tracking-[0.2em] text-[#ffcf3d]">
-                    GETTING THE SONG
-                  </span>
-                  <span className="flex-1" />
-                  {transfer.progress !== undefined && (
-                    <span className="text-[11px] font-bold text-[#ffcf3d] tabular-nums">
-                      {Math.round(Math.max(0, Math.min(1, transfer.progress)) * 100)}%
-                    </span>
-                  )}
-                </div>
-                {transfer.progress !== undefined ? (
-                  <div className="relative h-2 overflow-hidden bg-white/10">
-                    <div
-                      className="absolute top-0 bottom-0 left-0 transition-[width] duration-150"
-                      style={{
-                        width: `${Math.round(Math.max(0, Math.min(1, transfer.progress)) * 100)}%`,
-                        background: '#ffcf3d',
-                      }}
-                    />
-                  </div>
-                ) : (
-                  <div
-                    className="text-[12px] tracking-[0.3em] text-[#ffcf3d]/70"
-                    style={{ animation: 'blinkStart 1.4s infinite' }}
-                  >
-                    • • •
-                  </div>
-                )}
-                <div className="truncate text-[11px] tracking-[0.08em] text-[#ececec]/55">
-                  {transfer.message} — browsing stays open
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="font-display text-[10px] tracking-[0.2em] text-[#ececec]/35">
-                  SUGGESTIONS
-                </div>
-                {suggestions.length === 0 ? (
-                  <div className="text-[12px] text-[#ececec]/35">
-                    Guests can suggest songs with START.
-                  </div>
-                ) : (
-                  suggestions.slice(0, 3).map((s) => (
-                    <div key={s.id} className="flex items-baseline gap-2 text-[12px]">
-                      <span className="min-w-0 flex-1 truncate text-[#ececec]/80">{s.title}</span>
-                      <span className="text-[10px] tracking-[0.1em] text-[#ececec]/40">
-                        {s.name}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="flex w-[220px] flex-none flex-col gap-2">
-            {status && <div className="text-[12px] leading-[1.4] text-[#ffcf3d]">{status}</div>}
-            {focusedActions && (
-              <span className="font-display text-[11px] tracking-[0.12em] text-[#ececec]/40">
-                <span className="mr-1 inline-flex h-[18px] min-w-[24px] items-center justify-center border border-white/[0.18] px-1 text-[10px] text-[#ececec]">
-                  START
-                </span>
-                {confirmLeave ? 'AGAIN TO LEAVE!' : 'LEAVE'}
-                <span className="mx-1 ml-2 inline-flex h-[18px] min-w-[24px] items-center justify-center border border-white/[0.18] px-1 text-[10px] text-[#ececec]">
-                  SELECT
-                </span>
-                DONE
-              </span>
-            )}
-            <button
-              onClick={leaveRoom}
-              className="flex h-[32px] items-center justify-center font-display text-[12px] tracking-[0.12em] hover:text-[#ff5d47]"
-              style={{
-                boxShadow: confirmLeave
-                  ? `inset 0 0 0 1px ${AC}`
-                  : 'inset 0 0 0 1px rgba(255,255,255,.16)',
-                color: confirmLeave ? AC : 'rgba(236,236,236,.7)',
-              }}
-            >
-              {confirmLeave ? 'PRESS START AGAIN ✕' : 'LEAVE ROOM ✕'}
-            </button>
-          </div>
-        </>
-      )}
+function Title({ children, sub }: { children: string; sub?: string }) {
+  return (
+    <div className="w-[270px] flex-none">
+      <div className="heavy text-[30px] leading-tight">{children}</div>
+      {sub && <div className="text-muted">{sub}</div>}
     </div>
   );
 }

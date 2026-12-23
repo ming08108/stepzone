@@ -299,7 +299,7 @@ export class GameSession {
       ? preloadThreeDancer().catch(() => undefined)
       : Promise.resolve();
     let freshField = false;
-    this.onLoadStage?.('STARTING THE GPU FIELD', 0.1);
+    this.onLoadStage?.('Starting the graphics', 0.1);
     // Create the WebGPU field once per session (both skins render on it). If
     // the device is unavailable there is no canvas fallback — surface an error.
     if (!this.gpuField) {
@@ -328,7 +328,7 @@ export class GameSession {
       freshField = true;
     }
     if (this.stopped) return false;
-    this.onLoadStage?.('DECODING AUDIO', 0.45);
+    this.onLoadStage?.('Decoding the music', 0.45);
     await this.clock.resume();
     let usedAudio = false;
     if (encodedAudio) {
@@ -350,7 +350,7 @@ export class GameSession {
     this.pendingPrewarm = freshField;
     await dancerReady;
     if (this.stopped) return false;
-    this.onLoadStage?.('BAKING NOTE SPRITES', 0.9);
+    this.onLoadStage?.('Drawing the arrows', 0.9);
     return !this.stopped;
   }
 

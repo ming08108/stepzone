@@ -28,7 +28,3 @@ export const DEFAULT_DANCER_MODEL = 'miku';
 export function dancerModelUrl(id: string): string {
   return (DANCER_MODELS.find((m) => m.id === id) ?? DANCER_MODELS[0]).url;
 }
-
-export function dancerModelLabel(id: string): string {
-  return (DANCER_MODELS.find((m) => m.id === id) ?? DANCER_MODELS[0]).label;
-}

@@ -1,18 +1,92 @@
 @import 'tailwindcss';
 
-/* ── notefield design system ──────────────────────────────────────────────
-   Grounded in the subject: a DDR/ITG arcade at night. Neon-on-black, the
-   quantization arrow palette (red 4th / cyan / yellow), a squared HUD typeface
-   (Chakra Petch), and CRT scanlines as the signature. Tokens become utilities:
-   bg-base, text-ink, text-muted, text-accent, font-display, etc. */
+/* ── Stepzone design system ───────────────────────────────────────────────
+   Read from a dance pad, two metres away. So: big condensed type, no text
+   below 15px, one cursor that is impossible to miss, and colour that means
+   something. The chrome is navy and white; every saturated colour on screen is
+   a difficulty, a judgment or the song's own art. `--armed` is the colour of
+   the difficulty you are about to play (set by <Screen>), and it paints the
+   cursor, the START button and the accents. */
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/barlow-semi-condensed-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/barlow-semi-condensed-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/barlow-semi-condensed-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 800;
+  font-style: italic;
+  font-display: swap;
+  src: url('./assets/fonts/barlow-semi-condensed-latin-800-italic.woff2') format('woff2');
+}
+/* Accented Latin beyond the basic set, fetched only when a title needs it. */
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/barlow-semi-condensed-latin-ext-500-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/barlow-semi-condensed-latin-ext-500-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/barlow-semi-condensed-latin-ext-500-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-weight: 800;
+  font-style: italic;
+  font-display: swap;
+  src: url('./assets/fonts/barlow-semi-condensed-latin-ext-800-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+1E00-1E9F, U+1EF2-1EFF, U+2C60-2C7F, U+A720-A7FF;
+}
+
 @theme {
-  --color-base: #0a0a0f;
-  --color-ink: #f3f4f8;
-  --color-muted: #8b8ca4;
-  --color-accent: #ff5d47; /* Simply Love coral (SL.Colors[1]) */
-  --color-night: #07070c;
-  --font-display: 'Chakra Petch', system-ui, sans-serif;
-  --font-grotesk: 'Space Grotesk', system-ui, sans-serif;
+  --color-void: #07101f; /* text on a coloured plate */
+  --color-base: #0c1528;
+  --color-panel: #132039;
+  --color-raised: #1d2d4f;
+  --color-line: #2a3d66;
+  --color-ink: #f4f7ff;
+  --color-muted: #a9b8d8;
+  --color-faint: #7487b0;
+  --color-accent: #ff5d47; /* the brand coral: logo, warnings, live state */
+  --color-good: #59f07f;
+  --color-warn: #ffcf3d;
+  --font-display: 'Barlow Semi Condensed', system-ui, sans-serif;
+}
+
+/* `inline`, so it resolves where it's used and follows the <Screen>. */
+@theme inline {
+  --color-armed: var(--armed, #f4f7ff);
+}
+
+/* Titles, numbers and plates: the heavy italic. */
+@utility heavy {
+  font-weight: 800;
+  font-style: italic;
 }
 
 @layer base {
@@ -35,64 +109,37 @@
   body {
     @apply bg-base text-ink m-0;
     min-height: 100vh;
-    font-family:
-      system-ui,
-      -apple-system,
-      'Segoe UI',
-      Roboto,
-      sans-serif;
-    /* One marquee-light glow, not a full gradient wash. */
-    background-image: radial-gradient(
-      880px 460px at 50% -10%,
-      rgba(255, 93, 71, 0.09),
-      transparent 62%
-    );
-    background-attachment: fixed;
+    font-family: var(--font-display);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
-
-  /* Signature: faint CRT scanlines over everything (incl. the play canvas). */
-  body::after {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    pointer-events: none;
-    background: repeating-linear-gradient(
-      to bottom,
-      transparent 0,
-      transparent 2px,
-      rgba(0, 0, 0, 0.12) 3px
-    );
+  p {
+    text-wrap: pretty;
   }
 
   ::selection {
-    background: rgba(255, 93, 71, 0.35);
+    background: rgba(169, 184, 216, 0.35);
   }
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
   ::-webkit-scrollbar-thumb {
-    background: #2c2c3d;
+    background: var(--color-line);
     border-radius: 6px;
     border: 2px solid transparent;
     background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3a3a52;
+    background: var(--color-faint);
     background-clip: content-box;
   }
-  :focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
-    border-radius: 6px;
-  }
-  /* Pad cursor: gamepads produce no key events, so :focus-visible never
-     triggers for them — useMenuNav marks the element it focused instead. */
+  /* The DOM cursor on settings screens. Gamepads produce no key events, so
+     :focus-visible never triggers for them — useMenuNav marks what it focused. */
+  :focus-visible,
   [data-pad-focus] {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
-    border-radius: 6px;
+    outline: 4px solid var(--armed, #f4f7ff);
+    outline-offset: 3px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -104,26 +151,6 @@
     }
   }
 
-  /* STEPLINE (song select) animations. */
-  @keyframes toastPop {
-    from {
-      transform: scale(0.82);
-      opacity: 0;
-    }
-    to {
-      transform: scale(1);
-      opacity: 1;
-    }
-  }
-  @keyframes blinkStart {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.35;
-    }
-  }
   /* Hold-to-quit progress fill (left → right). */
   @keyframes quitFill {
     from {
@@ -134,9 +161,7 @@
     }
   }
 
-  /* Results reveal — the arcade cascade. One-shot animations with `both` fill:
-     grade slams, percent pops, columns rise, the action bar arrives last.
-     (Reduced motion is neutralized by the global media query above.) */
+  /* The grade lands on the results screen. */
   @keyframes slamIn {
     0% {
       transform: scale(1.9);
@@ -148,47 +173,6 @@
     }
     100% {
       transform: scale(1);
-    }
-  }
-  @keyframes riseIn {
-    from {
-      transform: translateY(18px);
-      opacity: 0;
-    }
-    to {
-      transform: none;
-      opacity: 1;
-    }
-  }
-  @keyframes dropIn {
-    from {
-      transform: translateY(-14px);
-      opacity: 0;
-    }
-    to {
-      transform: none;
-      opacity: 1;
-    }
-  }
-  @keyframes popIn {
-    0% {
-      transform: scale(0.7);
-      opacity: 0;
-    }
-    70% {
-      transform: scale(1.08);
-      opacity: 1;
-    }
-    100% {
-      transform: scale(1);
-    }
-  }
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
     }
   }
   /* Calibrate metronome: an expanding ring gives the beat a run-up. */
@@ -203,7 +187,7 @@
     }
   }
 
-  /* Standings reveal (RoomRace): rows land last-place-first. */
+  /* Standings reveal (RoomStandings): rows land last-place-first. */
   @keyframes standingsIn {
     from {
       transform: translateX(-28px);

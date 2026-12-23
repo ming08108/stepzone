@@ -1,9 +1,7 @@
 /**
- * RENDER BENCHMARK screen, launched from Options. Runs the scenario suite
- * (bench/runner.ts) on a full-viewport canvas and reports frame-time and
- * CPU-draw statistics per scenario, with copyable JSON for comparing
- * machines. `?bench=auto` in the URL auto-starts a run (used by the
- * automated harness; also handy as a shareable link).
+ * The performance test (Settings → Display): runs bench/runner.ts on a
+ * full-window canvas and reports frame times. `?bench=auto` starts it straight
+ * away, for automated runs.
  */
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -13,17 +11,10 @@ import {
   type BenchResult,
   type ScenarioResult,
 } from '../bench/runner';
-import { STEP_AC as AC } from './Stage';
+import { Button, Screen } from './kit';
 import { useMenuNav } from './useMenuNav';
 
 type Phase = 'idle' | 'running' | 'done' | 'error';
-
-const PANEL = 'border border-white/15 bg-black/70 backdrop-blur-[2px]';
-/** Live progress overlay: solid (no backdrop-blur) so per-update repaints stay
- *  cheap even over a 4K field. */
-const RUN_PANEL = 'border border-white/15 bg-black/85';
-const BTN =
-  'border px-4 py-1.5 text-[13px] tracking-[0.12em] text-[#ececec]/85 hover:text-[#ececec]';
 
 function fmt(n: number, digits = 1): string {
   return Number.isFinite(n) ? n.toFixed(digits) : '—';
@@ -36,53 +27,45 @@ function headroom(s: ScenarioResult, refreshMs: number): number {
   return cost > 0 ? refreshMs / cost : 0;
 }
 
+const COLUMNS = ['', 'FPS', 'Frame p95', 'Missed', 'GPU', 'GPU p95', 'CPU', 'Headroom'];
+
 function ResultsTable({ result }: { result: BenchResult }) {
   const refreshMs = 1000 / result.refreshHz;
   return (
-    <table className="w-full border-collapse text-[12px] [font-variant-numeric:tabular-nums]">
+    <table className="w-full text-[18px]">
       <thead>
-        <tr className="text-left text-[10px] tracking-[0.14em] text-[#ececec]/40">
-          <th className="py-1 pr-3 font-normal">SCENARIO</th>
-          <th className="px-2 py-1 text-right font-normal">FPS</th>
-          <th className="px-2 py-1 text-right font-normal">FRAME p95</th>
-          <th className="px-2 py-1 text-right font-normal">MISSED</th>
-          <th className="px-2 py-1 text-right font-normal">GPU/FRAME</th>
-          <th className="px-2 py-1 text-right font-normal">GPU p95</th>
-          <th className="px-2 py-1 text-right font-normal">CPU/FRAME</th>
-          <th className="px-2 py-1 text-right font-normal">HEADROOM</th>
+        <tr className="text-right text-muted">
+          {COLUMNS.map((c) => (
+            <th key={c} className="px-2 py-1 font-medium">
+              {c}
+            </th>
+          ))}
         </tr>
       </thead>
       <tbody>
         {result.scenarios.map((s) => (
-          <tr key={s.id} className="border-t border-white/[0.08]">
-            <td className="py-1.5 pr-3 text-[#ececec]/85">
+          <tr key={s.id} className="border-t-2 border-line text-right">
+            <td className="px-2 py-1.5 text-left">
               {s.label}
-              {s.skipped && <span className="ml-2 text-[#ffcf3d]/80">SKIPPED — {s.skipped}</span>}
+              {s.skipped && <span className="text-warn"> (skipped: {s.skipped})</span>}
             </td>
-            {s.skipped ? (
-              <td colSpan={7} />
-            ) : (
-              <>
-                <td className="px-2 py-1.5 text-right font-bold">{fmt(s.fps, 0)}</td>
-                <td className="px-2 py-1.5 text-right">{fmt(s.frameMs.p95)} ms</td>
+            {!s.skipped &&
+              [
+                fmt(s.fps, 0),
+                `${fmt(s.frameMs.p95)} ms`,
+                `${fmt(s.missedPct)}%`,
+                s.gpuMs ? `${fmt(s.gpuMs.avg, 2)} ms` : '–',
+                s.gpuMs ? `${fmt(s.gpuMs.p95, 2)} ms` : '–',
+                `${fmt(s.drawCpuMs.avg, 2)} ms`,
+                `${fmt(headroom(s, refreshMs), 0)}×`,
+              ].map((cell, i) => (
                 <td
-                  className="px-2 py-1.5 text-right"
-                  style={s.missedPct > 2 ? { color: '#ff5d47' } : undefined}
+                  key={i}
+                  className={`px-2 font-bold ${i === 2 && s.missedPct > 2 ? 'text-warn' : ''}`}
                 >
-                  {fmt(s.missedPct)}%
+                  {cell}
                 </td>
-                <td className="px-2 py-1.5 text-right font-bold">
-                  {s.gpuMs ? `${fmt(s.gpuMs.avg, 2)} ms` : '—'}
-                </td>
-                <td className="px-2 py-1.5 text-right">
-                  {s.gpuMs ? `${fmt(s.gpuMs.p95, 2)} ms` : '—'}
-                </td>
-                <td className="px-2 py-1.5 text-right text-[#ececec]/60">
-                  {fmt(s.drawCpuMs.avg, 2)} ms
-                </td>
-                <td className="px-2 py-1.5 text-right">×{fmt(headroom(s, refreshMs), 0)}</td>
-              </>
-            )}
+              ))}
           </tr>
         ))}
       </tbody>
@@ -157,108 +140,63 @@ export function Benchmark({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#050506] font-grotesk text-[#ececec] [font-variant-numeric:tabular-nums]">
-      {/* The runner creates its canvases in here (fresh element per scenario). */}
-      <div ref={containerRef} className="absolute inset-0" />
+    <>
+      {/* The runner creates its canvases in here, at the window's real size. */}
+      <div ref={containerRef} className="fixed inset-0 bg-void" />
 
-      {phase === 'running' && progress && (
-        // No backdrop-blur: at 4K it re-samples the whole field behind the
-        // panel on every ~400ms update (an ~18ms raster). Fixed width + a
-        // fixed 3-line layout (FPS line always present) so updating the text
-        // never resizes the panel — no layout shift either.
-        <div className={`absolute right-4 top-4 z-[2] w-[240px] px-4 py-2 ${RUN_PANEL}`}>
-          <div className="truncate text-[11px] tracking-[0.18em] text-[#ececec]/60">
-            BENCHMARK {progress.scenarioIndex + 1}/{progress.scenarioCount} ·{' '}
-            {progress.phase.toUpperCase()}
+      {phase === 'running' ? (
+        // Opaque and a fixed size, so updating the text never repaints the field.
+        <div className="fixed top-4 right-4 w-[300px] bg-panel p-5 font-display text-[18px] text-ink">
+          <div className="text-muted">
+            Test {(progress?.scenarioIndex ?? 0) + 1} of {progress?.scenarioCount ?? '–'}
           </div>
-          <div className="truncate text-[13px]">{progress.label}</div>
-          <div className="text-[13px] font-bold">{fmt(progress.liveFps, 0)} FPS</div>
+          <div className="truncate font-bold">{progress?.label ?? 'Getting ready'}</div>
+          <div className="heavy text-[30px]">{fmt(progress?.liveFps ?? 0, 0)} fps</div>
+          <Button
+            className="mt-3 w-full"
+            onClick={() => {
+              abortRef.current?.abort();
+              setPhase('idle');
+            }}
+          >
+            Cancel
+          </Button>
         </div>
-      )}
-
-      {phase !== 'running' && (
-        <div className="absolute inset-0 z-[2] flex items-center justify-center p-6">
-          <div className={`max-h-full w-[860px] max-w-full overflow-y-auto p-6 ${PANEL}`}>
-            <div className="mb-1 flex items-baseline gap-3">
-              <span className="text-[19px] font-bold tracking-[0.22em]">RENDER BENCHMARK</span>
-              <span className="text-[12px] tracking-[0.14em] text-[#ececec]/55">
-                ~30s · full-screen synthetic gameplay
-              </span>
-            </div>
-
+      ) : (
+        <Screen className="items-center justify-center">
+          <div className="flex max-h-full w-[1080px] flex-col gap-5 overflow-y-auto bg-panel p-10">
+            <div className="heavy text-[38px] leading-none">Performance test</div>
             {phase === 'idle' && (
-              <p className="mb-4 mt-3 max-w-[560px] text-[13px] leading-relaxed text-[#ececec]/60">
-                Measures the WebGPU note field on this machine: the arcade field on a typical hard
-                chart, a beyond-worst-case stress chart, the stress chart with a background image
-                composited behind it, and the ITG skin on the same stress chart. Results can be
-                copied as JSON to compare computers.
+              <p className="max-w-[640px] text-[20px] text-muted">
+                Plays a few very busy charts full screen and measures how smoothly this device draws
+                them. Takes about 40 seconds.
               </p>
             )}
-
-            {phase === 'error' && (
-              <p className="mb-4 mt-3 text-[13px]" style={{ color: AC }}>
-                Benchmark failed: {error}
-              </p>
-            )}
-
+            {phase === 'error' && <p className="text-[20px] text-warn">The test failed: {error}</p>}
             {phase === 'done' && result && (
               <>
-                <div className="mb-3 mt-2 text-[11px] leading-relaxed text-[#ececec]/55">
-                  {result.device.webglRenderer ?? 'unknown GPU'} · {fmt(result.refreshHz, 0)} Hz
-                  display · {result.view.width}×{result.view.height} @dpr {result.view.dpr} ·{' '}
-                  {result.device.webgpu
-                    ? `WebGPU: ${result.device.webgpu.vendor} ${result.device.webgpu.architecture}`.trim()
-                    : 'WebGPU unavailable'}
+                <div className="text-muted">
+                  {result.device.webglRenderer ?? 'Unknown GPU'}, {fmt(result.refreshHz, 0)} Hz,{' '}
+                  {result.view.width}×{result.view.height} at {result.view.dpr}×
                 </div>
                 <ResultsTable result={result} />
-                <p className="mt-3 text-[11px] leading-relaxed text-[#ececec]/55">
-                  FPS + frame p95/missed = what the player sees, normally capped at this
-                  display&apos;s refresh ({fmt(result.refreshHz, 0)} Hz). GPU/FRAME = the real GPU
-                  time of each presented frame (WebGPU timestamp query) — the honest per-frame cost.
-                  CPU/FRAME = main-thread encode time per draw(). HEADROOM = how many of these
-                  frames fit one refresh interval ({fmt(1000 / result.refreshHz, 1)} ms) at the
-                  binding cost.
+                <p className="text-muted">
+                  Headroom is how many of these frames would fit into one refresh of your display.
                 </p>
               </>
             )}
-
-            <div className="mt-5 flex items-center gap-3">
-              <button
-                onClick={() => void run()}
-                className={BTN}
-                style={{ borderColor: AC, background: AC + '1a' }}
-              >
-                {phase === 'done' ? 'RUN AGAIN' : 'START'}
-              </button>
+            <div className="flex gap-3">
+              <Button primary onClick={() => void run()}>
+                {phase === 'done' ? 'Run again' : 'Start'}
+              </Button>
               {phase === 'done' && (
-                <button
-                  onClick={() => void copy()}
-                  className={`${BTN} border-white/15`}
-                  style={copied ? { borderColor: '#59f07f', color: '#59f07f' } : undefined}
-                >
-                  {copied ? 'COPIED ✓' : 'COPY JSON'}
-                </button>
+                <Button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy as JSON'}</Button>
               )}
-              <span className="flex-1" />
-              <button onClick={onBack} className={`${BTN} border-white/15`}>
-                SELECT — BACK TO OPTIONS
-              </button>
+              <Button onClick={onBack}>Back to settings</Button>
             </div>
           </div>
-        </div>
+        </Screen>
       )}
-
-      {phase === 'running' && (
-        <button
-          onClick={() => {
-            abortRef.current?.abort();
-            setPhase('idle');
-          }}
-          className={`absolute bottom-4 left-4 z-[2] ${BTN} border-white/15 bg-black/50`}
-        >
-          CANCEL
-        </button>
-      )}
-    </div>
+    </>
   );
 }

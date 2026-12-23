@@ -54,6 +54,7 @@ export interface KeyEventLike {
   code: string;
   timeStamp: number;
   repeat: boolean;
+  readonly defaultPrevented?: boolean;
   preventDefault(): void;
 }
 

@@ -1,8 +1,8 @@
 /**
  * End-to-end leg for persistent multiplayer rooms (docs/VERSUS.md): the host
- * opens a room from PLAY MODS (no rival yet — the song is announced to the
+ * opens a room from Play options (no rival yet — the song is announced to the
  * room automatically), a guest joins from SONG SELECT's party bar by pressing
- * the 6-arrow code, auto-follows the host's pick onto their own PLAY MODS,
+ * the 6-arrow code, auto-follows the host's pick onto their own Play options,
  * both ready up, and gameplay starts on both machines within a synced window.
  * A mid-song quit is a DNF (the room survives); the SAME room then plays a
  * SECOND song the guests don't have — the files travel P2P (simfile + audio),
@@ -31,7 +31,7 @@ const skip = (name, why) => console.log(`SKIP ${name} — ${why}`);
  *  `hasGpu` probe passes and single-field gameplay runs — yet lose the device
  *  once two headless pages render rival fields at once. That's an environment
  *  limit, not a regression, so we SKIP those legs (like an absent adapter). The
- *  app announces the loss with its own RENDERING FAILED banner; a snapshot-stream
+ *  app announces the loss with its own "Rendering failed" banner; a snapshot-stream
  *  miss WITHOUT that banner is a real failure and still fails. */
 class GpuLostSkip extends Error {}
 
@@ -39,7 +39,7 @@ class GpuLostSkip extends Error {}
 const bannerShowing = async (pages) =>
   (
     await Promise.all(
-      pages.map((p) => p.evaluate(() => /RENDERING FAILED/i.test(document.body.innerText))),
+      pages.map((p) => p.evaluate(() => /Rendering failed/.test(document.body.innerText))),
     )
   ).some(Boolean);
 
@@ -56,7 +56,7 @@ const renderLost = async (pages, ms = 5000) => {
 };
 
 /** Run a rendering-dependent wait; if it fails AND this environment has lost its
- *  WebGPU device under the sustained two-page load (the RENDERING-FAILED banner is
+ *  WebGPU device under the sustained two-page load (the "Rendering failed" banner is
  *  up), convert the failure into a GpuLostSkip so the whole rendering leg is skipped
  *  — the same environment-limit escape the snapshot step uses. A failure with a live
  *  field re-throws as a real regression. */
@@ -98,7 +98,7 @@ async function playerPage(browser, base, name, { query = '' } = {}) {
   const page = await context.newPage();
   page.on('pageerror', (e) => pageErrors.push(`${name}: ${e.message}`));
   await page.goto(base + query, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-  await page.waitForFunction(() => document.body.innerText.includes('ALL SONGS'), null, {
+  await page.waitForFunction(() => document.body.innerText.includes('All songs'), null, {
     timeout: 20_000,
   });
   return page;
@@ -146,37 +146,36 @@ try {
   } else {
     const bravo = await playerPage(browser, base, 'BRAVO');
 
-    // 1. ALPHA: song → PLAY MODS → the MULTIPLAYER row (last row — one ▲ wraps
-    //    to it) → ▶ HOST A ROOM. The party bar shows the arrow code, and the
+    // 1. ALPHA: song → Play options → the MULTIPLAYER row (last row — one ▲ wraps
+    //    to it) → ▶ hosts a room. The party bar shows the arrow code, and the
     //    song is announced to the room automatically.
     await alpha.keyboard.press('Enter');
-    await alpha.waitForFunction(() => /SCROLL SPEED/i.test(document.body.innerText), null, {
+    await alpha.waitForFunction(() => /Scroll speed/.test(document.body.innerText), null, {
       timeout: 10_000,
     });
     await alpha.keyboard.press('ArrowUp'); // DIFFICULTY wraps to MULTIPLAYER (last row)
-    await alpha.keyboard.press('ArrowRight'); // HOST A ROOM
+    await alpha.keyboard.press('ArrowRight'); // host a room
     await alpha.waitForFunction(() => document.querySelectorAll('[data-arrow]').length >= 6, null, {
       timeout: 15_000,
     });
     const codeLdur = await readCode(alpha);
     step(
-      'host shows a 6-arrow room code on PLAY MODS',
+      'host shows a 6-arrow room code on Play options',
       /^[LDUR]{6}$/.test(codeLdur),
       codeLdur || 'none',
     );
 
-    // 2. BRAVO joins from SONG SELECT: the FILTERS pane's PARTY row summons the
-    //    party bar → JOIN WITH CODE → press the 6 arrows.
-    await bravo.keyboard.press('Escape'); // list pane → rail
-    await bravo.keyboard.press('Escape'); // rail → filters
-    for (let i = 0; i < 5; i++) await bravo.keyboard.press('ArrowDown'); // FAVES → PARTY
-    await bravo.keyboard.press('Enter'); // summon the party bar
-    await bravo.waitForFunction(() => document.body.innerText.includes('PLAY TOGETHER'), null, {
+    // 2. BRAVO joins from SONG SELECT: the sidebar's Multiplayer row opens the
+    //    party bar → Join with a code → press the 6 arrows.
+    await bravo.keyboard.press('Escape'); // song list → sidebar, on "All songs"
+    for (let i = 0; i < 7; i++) await bravo.keyboard.press('ArrowUp'); // → Multiplayer
+    await bravo.keyboard.press('Enter'); // open the party bar
+    await bravo.waitForFunction(() => document.body.innerText.includes('Play together'), null, {
       timeout: 10_000,
     });
-    await bravo.keyboard.press('ArrowRight'); // HOST → JOIN WITH CODE
+    await bravo.keyboard.press('ArrowRight'); // Host → Join with a code
     await bravo.keyboard.press('Enter');
-    await bravo.waitForFunction(() => document.body.innerText.includes('ENTER ROOM CODE'), null, {
+    await bravo.waitForFunction(() => document.body.innerText.includes('Enter room code'), null, {
       timeout: 10_000,
     });
     for (const letter of codeLdur) {
@@ -185,14 +184,14 @@ try {
     }
 
     // 3. The guest auto-follows the host's announced song (resolved by hash)
-    //    onto PLAY MODS; both party bars show both names.
+    //    onto Play options; both party bars show both names.
     await bravo.waitForFunction(
       () =>
-        /SCROLL SPEED/i.test(document.body.innerText) && document.body.innerText.includes('ALPHA'),
+        /Scroll speed/.test(document.body.innerText) && document.body.innerText.includes('ALPHA'),
       null,
       { timeout: 30_000 },
     );
-    step('guest auto-follows onto PLAY MODS with the room roster', true);
+    step('guest auto-follows onto Play options with the room roster', true);
     for (const [page, who] of [
       [alpha, 'host'],
       [bravo, 'guest'],
@@ -207,12 +206,12 @@ try {
     }
 
     // 4. Per-player difficulty: the host is on the song-select default
-    //    (MEDIUM), the guest defaults to the first hash match — each pick
+    //    (Medium), the guest defaults to the first hash match — each pick
     //    must show on the OTHER machine's roster.
     const alphaLobby = await bodyText(alpha);
     step(
       'per-player difficulty picks relay to every roster',
-      /BEGINNER|EASY/.test(alphaLobby) && (await bodyText(bravo)).includes('MEDIUM'),
+      /(Beginner|Easy) \d/.test(alphaLobby) && /Medium \d/.test(await bodyText(bravo)),
     );
 
     // 5. Both ready up (START pins each pick) -> load -> synced go.
@@ -280,7 +279,7 @@ try {
       }
     }
     // A miss because this environment's WebGPU device was lost (the app shows
-    // RENDERING FAILED) is an environment limit — skip the rest of the
+    // "Rendering failed") is an environment limit — skip the rest of the
     // rendering-heavy legs rather than fail. A miss with a live field is real.
     if (!barsOk && (await renderLost([alpha, bravo]))) {
       throw new GpuLostSkip('WebGPU device lost under the two-page versus render (no GPU here)');
@@ -321,7 +320,7 @@ try {
     await gpuGuard([alpha, bravo], () =>
       bravo.waitForFunction(
         () =>
-          document.body.innerText.includes('ALL SONGS') &&
+          document.body.innerText.includes('All songs') &&
           // The docked party bar still lists the host — the room survived the quit.
           document.body.innerText.includes('ALPHA'),
         null,
@@ -335,7 +334,7 @@ try {
     await gpuGuard([alpha, bravo], () =>
       alpha.waitForFunction(
         () =>
-          document.body.innerText.includes('ALL SONGS') &&
+          document.body.innerText.includes('All songs') &&
           document.body.innerText.includes('pick a song and everyone follows'),
         null,
         { timeout: 20_000 },
@@ -421,11 +420,11 @@ try {
     step('a third player joins the live room via the ?join= link', true);
 
     // ALPHA picks the new song — announced to the room; the guests pull the
-    // files over the data channels and land on PLAY MODS.
+    // files over the data channels and land on Play options.
     await alpha.keyboard.press('ArrowRight'); // the chart is HARD-only; move the diff cursor
     await alpha.waitForTimeout(200);
     await alpha.keyboard.press('Enter');
-    await alpha.waitForFunction(() => /SCROLL SPEED/i.test(document.body.innerText), null, {
+    await alpha.waitForFunction(() => /Scroll speed/.test(document.body.innerText), null, {
       timeout: 20_000,
     });
     for (const [page, who] of [
@@ -434,7 +433,7 @@ try {
     ]) {
       await page.waitForFunction(
         () =>
-          /SCROLL SPEED/i.test(document.body.innerText) &&
+          /Scroll speed/.test(document.body.innerText) &&
           document.body.innerText.includes('Transfer Test'),
         null,
         { timeout: 45_000 },
@@ -452,20 +451,18 @@ try {
       [charlie, 'third player'],
     ]) {
       await gpuGuard([alpha, bravo, charlie], () =>
-        page.waitForFunction(() => /STANDINGS/.test(document.body.innerText), null, {
+        page.waitForFunction(() => /Standings/.test(document.body.innerText), null, {
           timeout: 90_000,
         }),
       );
       step(`${who} reaches the standings`, true);
     }
     // The reveal is skippable: one confirm jumps to the final table (the
-    // START — SKIP hint disappears once the show is over).
+    // Skip button becomes Continue once the show is over).
     await alpha.keyboard.press('Enter');
     await gpuGuard([alpha, bravo, charlie], () =>
       alpha.waitForFunction(
-        () =>
-          !document.body.innerText.includes('START — SKIP') &&
-          /WINNER/.test(document.body.innerText),
+        () => /Continue/.test(document.body.innerText) && /Winner/.test(document.body.innerText),
         null,
         { timeout: 15_000 },
       ),
@@ -483,7 +480,7 @@ try {
     const survived = await alpha
       .waitForFunction(
         () =>
-          document.body.innerText.includes('ALL SONGS') &&
+          document.body.innerText.includes('All songs') &&
           document.body.innerText.includes('pick a song and everyone follows'),
         null,
         { timeout: 15_000 },

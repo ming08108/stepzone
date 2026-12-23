@@ -1,5 +1,5 @@
 /**
- * INPUT TEST — infers each input device's true polling rate from its event
+ * Input test — infers each input device's true polling rate from its event
  * timestamps, per controller (and the keyboard).
  *
  * Why it works: a device polled every period P timestamps each report at
@@ -25,7 +25,8 @@ import {
   subscribeGamepadSamples,
   type ControlEvent,
 } from '../input/inputBus';
-import { Stage, STEP_AC as AC } from './Stage';
+import { KeyLegend } from './KeyLegend';
+import { Heading, Screen, TitleBar } from './kit';
 import { useMenuNav } from './useMenuNav';
 
 const RAW_GAMEPAD_SUPPORTED = rawGamepadSupported();
@@ -76,30 +77,20 @@ function phaseHistogram(ts: number[], periodMs: number): number[] {
 interface DeviceView {
   key: string;
   label: string;
-  hint: string; // e.g. "gamepad #1" / "keyboard"
   hasTimestamp: boolean;
   samples: number;
-  periodMs: number;
   hz: number;
   conf: number;
   phase: number[];
 }
 
-function measure(
-  key: string,
-  label: string,
-  hint: string,
-  ts: number[],
-  hasTs: boolean,
-): DeviceView {
+function measure(key: string, label: string, ts: number[], hasTs: boolean): DeviceView {
   const { periodMs, hz, conf } = inferPeriod(ts);
   return {
     key,
     label,
-    hint,
     hasTimestamp: hasTs,
     samples: ts.length,
-    periodMs,
     hz,
     conf,
     phase: phaseHistogram(ts, periodMs),
@@ -116,43 +107,33 @@ interface Tap {
   seq: number;
   device: ControlEvent['device'];
   role: ControlEvent['role'];
-  t: number;
   dt: number | null;
 }
 
 const EMPTY: Snapshot = { displayHz: 0, displayMs: 0, devices: [] };
 
-/** Phase chart: each timestamp folded into one period of the detected rate. */
+/** Where timestamps land within one detected period: one spike = a fixed rate. */
 function PhaseChart({ phase }: { phase: number[] }) {
   const peak = Math.max(1, ...phase);
   return (
-    <div className="mt-3">
-      <div className="mb-1 text-[9px] tracking-[0.12em] text-[#ececec]/35">
-        TIMESTAMP ALIGNMENT (folded into one detected period)
-      </div>
-      <div className="flex h-14 items-end gap-[3px]">
-        {phase.map((c, i) => (
-          <div
-            key={i}
-            className="flex-1 rounded-sm"
-            style={{
-              height: `${Math.max(2, (c / peak) * 100)}%`,
-              background: c > 0 ? AC : 'rgba(236,236,236,0.12)',
-              opacity: c > 0 ? 0.4 + 0.6 * (c / peak) : 1,
-            }}
-          />
-        ))}
-      </div>
-      <div className="mt-1 flex justify-between text-[9px] text-[#ececec]/30">
-        <span>0</span>
-        <span>½ period</span>
-        <span>1 period</span>
-      </div>
-      <div className="mt-1 text-[10px] leading-relaxed text-[#ececec]/55">
-        Where each report&apos;s timestamp lands inside one period of the detected rate. One tall
-        bar = every report is on the same clock grid (a real, fixed poll rate). A flat spread = no
-        single rate, or not enough samples yet.
-      </div>
+    <div className="flex h-[56px] items-end gap-1">
+      {phase.map((c, i) => (
+        <div
+          key={i}
+          className={`flex-1 ${c > 0 ? 'bg-ink' : 'bg-raised'}`}
+          style={{ height: `${Math.max(6, (c / peak) * 100)}%` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Tile({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="flex-1 bg-panel px-6 py-4">
+      <div className="text-muted">{label}</div>
+      <div className="heavy text-[38px] leading-[1.1]">{value}</div>
+      <div className="text-muted">{note}</div>
     </div>
   );
 }
@@ -194,12 +175,7 @@ export function InputTest({ onBack }: { onBack: () => void }) {
       if (!e.pressed) return;
       const dt = prevTap ? e.timeStampMs - prevTap : null;
       prevTap = e.timeStampMs;
-      setTaps((prev) =>
-        [{ seq: seq++, device: e.device, role: e.role, t: e.timeStampMs, dt }, ...prev].slice(
-          0,
-          12,
-        ),
-      );
+      setTaps((prev) => [{ seq: seq++, device: e.device, role: e.role, dt }, ...prev].slice(0, 10));
     });
 
     // Per-pad samples FROM THE SAME BUS POLL gameplay consumes (no second poll).
@@ -233,11 +209,8 @@ export function InputTest({ onBack }: { onBack: () => void }) {
 
     const flush = window.setInterval(() => {
       const devices: DeviceView[] = [];
-      if (kbTs.length > 0) devices.push(measure('kb', 'Keyboard', 'keyboard', kbTs.slice(), true));
-      for (const [index, st] of pads)
-        devices.push(
-          measure(`gp${index}`, st.id, `gamepad #${index + 1}`, st.ts.slice(), st.hasTs),
-        );
+      if (kbTs.length > 0) devices.push(measure('kb', 'Keyboard', kbTs, true));
+      for (const [index, st] of pads) devices.push(measure(`gp${index}`, st.id, st.ts, st.hasTs));
       const dMs = median(rafIntervals);
       setSnap({ displayMs: dMs, displayHz: dMs > 0 ? 1000 / dMs : 0, devices });
     }, 350);
@@ -251,168 +224,69 @@ export function InputTest({ onBack }: { onBack: () => void }) {
     };
   }, []);
 
-  const num = (n: number, d = 1) => (n > 0 ? n.toFixed(d) : '—');
+  const hz = snap.displayHz > 0 ? `${snap.displayHz.toFixed(0)} Hz` : '–';
 
   return (
-    <Stage
-      label="INPUT TEST"
-      footer={
-        <button onClick={onBack} className="hover:text-[#ececec]">
-          SELECT — BACK
-        </button>
-      }
-    >
-      <div className="h-full overflow-y-auto px-[28px] py-8">
-        <div className="mx-auto max-w-[860px]">
-          <p className="mb-6 border border-l-[3px] border-white/10 border-l-[#ff5d47]/60 px-4 py-2.5 text-[12px] leading-relaxed tracking-[0.03em] text-[#ececec]/55">
-            Infers each device&apos;s true polling rate from its event timestamps: a polled device
-            stamps reports at multiples of one period, so we find the period the timestamps are all
-            multiples of — no fast probe, read from the same input bus gameplay judges on.{' '}
-            <b>Mash a panel / key or move a stick</b> on each device to feed it. A USB keyboard is
-            polled too, so it&apos;s measured alongside the controllers (its timestamps are
-            noisier).
+    <Screen>
+      <TitleBar title="Input test" back="Back to settings" onBack={onBack} />
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-14 py-8">
+        <div className="flex gap-4">
+          <Tile label="Display" value={hz} note={`${snap.displayMs.toFixed(1)} ms per frame`} />
+          <Tile
+            label="Pad input"
+            value={rawEvents > 0 ? 'Instant' : hz}
+            note={
+              rawEvents > 0
+                ? `${rawEvents} events so far`
+                : RAW_GAMEPAD_SUPPORTED
+                  ? 'Press a pad button to check for instant input'
+                  : 'Read once per frame'
+            }
+          />
+        </div>
+        {!RAW_GAMEPAD_SUPPORTED && rawEvents === 0 && (
+          <p className="max-w-[760px] text-muted">
+            For faster pad input, turn on{' '}
+            <span className="font-bold text-ink">
+              chrome://flags/#gamepad-raw-input-change-event
+            </span>{' '}
+            and restart the browser.
           </p>
+        )}
 
-          <div className="mb-6 grid grid-cols-3 gap-3">
-            {[
-              ['DISPLAY REFRESH', num(snap.displayHz, 0), 'Hz', `${num(snap.displayMs)} ms/frame`],
-              [
-                'GAME INPUT',
-                rawEvents > 0 ? 'EVENT' : num(snap.displayHz, 0),
-                rawEvents > 0 ? '' : 'Hz',
-                rawEvents > 0 ? 'event-driven · no poll' : 'rAF poll · once per frame',
-              ],
-              [
-                'EVENT-DRIVEN API',
-                rawEvents > 0 ? 'ACTIVE' : RAW_GAMEPAD_SUPPORTED ? 'ON' : 'OFF',
-                '',
-                rawEvents > 0
-                  ? `${rawEvents} events`
-                  : RAW_GAMEPAD_SUPPORTED
-                    ? 'enabled — press a pad'
-                    : 'flag off — polling',
-              ],
-            ].map(([label, big, unit, sub]) => (
-              <div key={label} className="border border-white/10 px-4 py-3">
-                <div className="text-[10px] tracking-[0.14em] text-[#ececec]/40">{label}</div>
-                <div className="mt-1 text-[26px] font-bold leading-none [font-variant-numeric:tabular-nums]">
-                  {big}
-                  {unit && (
-                    <span className="ml-1 text-[13px] font-normal text-[#ececec]/50">{unit}</span>
-                  )}
+        <div className="flex min-h-0 flex-1 gap-10">
+          <div className="flex flex-1 flex-col gap-4">
+            <Heading>How often each device reports</Heading>
+            {snap.devices.length === 0 && (
+              <p className="text-muted">Mash some keys or buttons to measure a device.</p>
+            )}
+            {snap.devices.map((d) => (
+              <div key={d.key} className="bg-panel px-6 py-4">
+                <div className="truncate text-muted">{d.label}</div>
+                <div className="heavy text-[34px] leading-[1.2]">
+                  {!d.hasTimestamp
+                    ? 'This device sends no timestamps'
+                    : d.samples >= MIN_TS && d.conf >= 0.6
+                      ? `About ${Math.round(d.hz)} Hz`
+                      : 'Keep mashing…'}
                 </div>
-                <div className="mt-1 text-[11px] text-[#ececec]/55">{sub}</div>
+                <PhaseChart phase={d.phase} />
               </div>
             ))}
           </div>
-
-          {rawEvents === 0 && (
-            <p className="mb-6 -mt-3 text-[11px] text-[#ececec]/55">
-              Event-driven input is behind a flag: enable{' '}
-              <code className="text-[#ececec]/70">
-                chrome://flags/#gamepad-raw-input-change-event
-              </code>{' '}
-              (or the <code className="text-[#ececec]/70">edge://</code> equivalent) and relaunch —
-              the app attaches the listeners either way, so it lights up automatically.
-            </p>
-          )}
-
-          <div className="mb-3 flex items-center gap-4">
-            <span className="text-[11px] tracking-[0.2em] text-[#ececec]/40">
-              INFERRED POLL RATE · PER DEVICE
-            </span>
-            <span className="h-px flex-1 bg-white/[0.09]" />
-          </div>
-          {snap.devices.length === 0 ? (
-            <div className="mb-6 border border-white/10 px-4 py-3 text-[12px] text-[#ececec]/55">
-              Nothing measured yet — press a key or a controller button. The browser hides gamepads
-              until first input.
-            </div>
-          ) : (
-            snap.devices.map((d) => {
-              const ready = d.samples >= MIN_TS && d.conf >= 0.6 && d.periodMs > 0;
-              return (
-                <div key={d.key} className="mb-4 border border-white/10 px-4 py-3">
-                  <div className="flex items-baseline gap-3">
-                    <span className="text-[10px] uppercase tracking-[0.14em] text-[#ececec]/35">
-                      {d.hint}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[13px] text-[#ececec]/85">
-                      {d.label}
-                    </span>
-                    {!d.hasTimestamp && (
-                      <span className="text-[10px] tracking-[0.1em] text-[#ffcf3d]/70">
-                        NO TIMESTAMP — CAN&apos;T INFER
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-baseline gap-x-6 gap-y-1">
-                    <span className="text-[30px] font-bold leading-none [font-variant-numeric:tabular-nums]">
-                      {ready ? (
-                        <>
-                          <span style={{ color: AC }}>≈ {Math.round(d.hz)}</span>
-                          <span className="ml-1 text-[14px] font-normal text-[#ececec]/50">Hz</span>
-                        </>
-                      ) : (
-                        <span className="text-[16px] font-normal text-[#ececec]/45">
-                          mash / move to measure…
-                        </span>
-                      )}
-                    </span>
-                    {ready && (
-                      <span className="text-[13px] text-[#ececec]/55 [font-variant-numeric:tabular-nums]">
-                        period {num(d.periodMs, 2)} ms · fit {Math.round(d.conf * 100)}% ·{' '}
-                        {d.samples} samples
-                      </span>
-                    )}
-                  </div>
-                  <PhaseChart phase={d.phase} />
-                </div>
-              );
-            })
-          )}
-
-          <div className="mb-3 mt-6 flex items-center gap-4">
-            <span className="text-[11px] tracking-[0.2em] text-[#ececec]/40">
-              TAP LOG (LIVE PIPELINE)
-            </span>
-            <span className="h-px flex-1 bg-white/[0.09]" />
-          </div>
-          <div className="border border-white/10">
-            <div className="flex border-b border-white/[0.06] px-4 py-2 text-[10px] tracking-[0.14em] text-[#ececec]/35">
-              <span className="w-[90px]">DEVICE</span>
-              <span className="w-[80px]">ROLE</span>
-              <span className="flex-1 text-right">STAMPED (ms)</span>
-              <span className="w-[120px] text-right">Δ PREV (ms)</span>
-            </div>
-            {taps.length === 0 ? (
-              <div className="px-4 py-4 text-[12px] text-[#ececec]/55">
-                Press panels / keys — each shows the time the bus stamped it (from Gamepad.timestamp
-                for pads) and the gap to the previous tap.
+          <div className="w-[520px]">
+            <Heading right="since the last one">Presses</Heading>
+            {taps.map((tap) => (
+              <div key={tap.seq} className="flex border-b-2 border-raised py-1.5 text-[20px]">
+                <span className="w-[130px] font-bold">{tap.role}</span>
+                <span className="flex-1 text-muted">{tap.device}</span>
+                <span>{tap.dt == null ? '' : `${tap.dt.toFixed(1)} ms`}</span>
               </div>
-            ) : (
-              taps.map((tap) => (
-                <div
-                  key={tap.seq}
-                  className="flex border-b border-white/[0.04] px-4 py-1.5 text-[13px] [font-variant-numeric:tabular-nums]"
-                >
-                  <span
-                    className="w-[90px]"
-                    style={{ color: tap.device === 'gamepad' ? AC : '#ececec' }}
-                  >
-                    {tap.device}
-                  </span>
-                  <span className="w-[80px] text-[#ececec]/70">{tap.role}</span>
-                  <span className="flex-1 text-right text-[#ececec]/85">{tap.t.toFixed(1)}</span>
-                  <span className="w-[120px] text-right text-[#ececec]/60">
-                    {tap.dt == null ? '—' : `+${tap.dt.toFixed(1)}`}
-                  </span>
-                </div>
-              ))
-            )}
+            ))}
           </div>
         </div>
       </div>
-    </Stage>
+      <KeyLegend actions={{ select: 'Back to settings' }} />
+    </Screen>
   );
 }

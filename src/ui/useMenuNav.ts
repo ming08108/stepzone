@@ -1,51 +1,88 @@
 import { useEffect, useRef } from 'react';
-import { subscribeControls } from '../input/inputBus';
+import type { ControlRole } from '../input/controls';
+import { subscribeMenuControls } from '../input/menuControls';
 
 /**
- * Makes a screen fully navigable with the unified controls: directional roles
- * move DOM focus, confirm activates the focused element, back leaves — the
- * same whether they came from arrow keys / D F J K, a dance pad, or a gamepad
- * (one input bus; see src/input/inputBus.ts). No mouse required. Sliders keep
- * keyboard Left/Right for value and use Up/Down to move on; text fields keep
- * their typing keys.
+ * Makes a DOM screen fully navigable from six inputs: directions move focus to
+ * the nearest control that way, START activates it, SELECT leaves. ◀▶ on a
+ * slider adjusts it; text fields keep their typing keys.
  */
 
 const FOCUSABLE =
   'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+type Direction = Exclude<ControlRole, 'confirm' | 'back'>;
+export interface Box {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Index of the box a direction leads to, or -1. Candidates must lie past the
+ * current box on the travel axis; distance along it counts once and sideways
+ * misalignment (the gap between the boxes, zero when they overlap) counts
+ * triple, so "down" prefers the control below over a nearer one off to the side.
+ */
+export function nearestInDirection(from: Box, boxes: readonly Box[], dir: Direction): number {
+  const vertical = dir === 'up' || dir === 'down';
+  const forward = dir === 'down' || dir === 'right';
+  const [near, far, lo, hi] = vertical
+    ? (['top', 'bottom', 'left', 'right'] as const)
+    : (['left', 'right', 'top', 'bottom'] as const);
+  let best = -1;
+  let bestCost = Infinity;
+  boxes.forEach((b, i) => {
+    const along = forward ? b[near] - from[far] : from[near] - b[far];
+    if (along < -4) return; // overlaps or lies behind on the travel axis
+    const aside = Math.max(0, b[lo] - from[hi], from[lo] - b[hi]);
+    const centre = Math.abs((b[lo] + b[hi]) / 2 - (from[lo] + from[hi]) / 2);
+    const cost = Math.max(0, along) + aside * 3 + centre * 0.05;
+    if (cost < bestCost) [best, bestCost] = [i, cost];
+  });
+  return best;
+}
+
 function visibleFocusables(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+  // An open dialog owns the pad: nothing behind it is reachable.
+  const root = document.querySelector('[role=dialog]') ?? document;
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (el) => el.offsetParent !== null,
   );
 }
 
-function moveFocus(dir: number): void {
-  const items = visibleFocusables();
-  if (items.length === 0) return;
-  const active = document.activeElement as HTMLElement | null;
-  const idx = active ? items.indexOf(active) : -1;
-  let next = idx + dir;
-  if (next < 0) next = items.length - 1;
-  if (next >= items.length) next = 0;
-  const el = items[next];
+function focus(el: HTMLElement | undefined): void {
   if (!el) return;
-  el.focus();
   // A gamepad produces no key events, so the browser never grants
   // :focus-visible — mark the pad cursor explicitly (styled in index.css).
-  active?.removeAttribute('data-pad-focus');
+  document.querySelector('[data-pad-focus]')?.removeAttribute('data-pad-focus');
   el.setAttribute('data-pad-focus', '');
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'nearest' });
 }
 
-/** Adjust a focused <input type=range> from the pad (native arrows only work
- *  for the keyboard). Uses the native value setter so React's onChange fires. */
+function moveFocus(dir: Direction): void {
+  const active = document.activeElement as HTMLElement | null;
+  const items = visibleFocusables();
+  if (!active || !items.includes(active)) return focus(items[0]);
+  const others = items.filter((el) => el !== active);
+  const i = nearestInDirection(
+    active.getBoundingClientRect(),
+    others.map((el) => el.getBoundingClientRect()),
+    dir,
+  );
+  if (i >= 0) focus(others[i]);
+}
+
+/** Nudge a focused <input type=range> from the pad (native arrows only work for
+ *  the keyboard). Uses the native value setter so React's onChange fires. */
 function adjustRange(el: HTMLInputElement, dir: number): void {
   const step = Number(el.step) || 1;
   const min = el.min === '' ? -Infinity : Number(el.min);
   const max = el.max === '' ? Infinity : Number(el.max);
   const next = String(Math.min(max, Math.max(min, Number(el.value) + dir * step)));
-  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-  if (set) set.call(el, next);
-  else el.value = next;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(el, next);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
@@ -54,56 +91,45 @@ export function useMenuNav(onBack?: () => void): void {
   onBackRef.current = onBack;
 
   useEffect(() => {
-    if (document.activeElement === document.body || document.activeElement === null) {
-      visibleFocusables()[0]?.focus();
-    }
+    const items = visibleFocusables();
+    if (!items.includes(document.activeElement as HTMLElement))
+      focus(items.find((el) => 'navStart' in el.dataset) ?? items[0]);
 
-    // The bus seeds gamepad edge detection from the first connected read, so a
-    // button already held when the screen opens isn't treated as a fresh press
-    // (that was bouncing straight back out of the screen), and re-seeds after
-    // any disconnect. Keyboard auto-repeats pass through so a held arrow keeps
-    // scrolling. Typing guards apply to keyboard events only.
-    return subscribeControls((e) => {
-      if (!e.pressed) return;
+    return subscribeMenuControls((e) => {
+      // Another screen already took this key (e.g. the one that opened this).
+      if (!e.pressed || e.nativeEvent?.defaultPrevented) return;
       const active = document.activeElement as HTMLElement | null;
       const tag = active?.tagName;
       const isRange = tag === 'INPUT' && (active as HTMLInputElement).type === 'range';
       const isField = (tag === 'INPUT' && !isRange) || tag === 'SELECT' || tag === 'TEXTAREA';
+      const keyboard = e.device === 'keyboard';
+      const code = e.nativeEvent?.code;
 
-      if (e.role === 'back') {
-        // Backspace stays a text-editing key inside fields.
-        if (e.device === 'keyboard' && isField && e.nativeEvent?.code === 'Backspace') return;
-        if (onBackRef.current) {
+      if (e.role === 'confirm' || e.role === 'back') {
+        if (e.repeat) return;
+        // Typing keys stay typing keys inside a field, whatever they're bound to.
+        if (keyboard && isField && code !== 'Escape') return;
+        if (e.role === 'back') {
           e.nativeEvent?.preventDefault();
-          onBackRef.current();
+          onBackRef.current?.();
+          return;
         }
-        return;
-      }
-
-      if (e.role === 'confirm') {
-        if (e.device === 'keyboard') {
-          if (isField) return; // Enter in a field stays native
-          // A focused button/link already activates on the native Enter press.
-          if (tag === 'BUTTON' || tag === 'A') return;
-          e.nativeEvent?.preventDefault();
-        }
+        // A focused button already activates on the native Enter press.
+        if (keyboard && code?.endsWith('Enter') && (tag === 'BUTTON' || tag === 'A')) return;
+        e.nativeEvent?.preventDefault();
         active?.click();
         return;
       }
 
-      const dir = e.role === 'up' || e.role === 'left' ? -1 : 1;
-      if (isRange && (e.role === 'left' || e.role === 'right')) {
-        // ◀▶ ADJUSTS a focused slider on every device: the keyboard gets the
-        // native behavior, the pad (no key events) gets an explicit nudge.
-        if (e.device === 'keyboard') return;
-        adjustRange(active as HTMLInputElement, dir);
-        return;
+      const sideways = e.role === 'left' || e.role === 'right';
+      // In a text field, only ▲▼ leave it; letters bound to roles must type.
+      if (keyboard && isField && code !== 'ArrowUp' && code !== 'ArrowDown') return;
+      e.nativeEvent?.preventDefault();
+      if (isRange && sideways) {
+        adjustRange(active as HTMLInputElement, e.role === 'left' ? -1 : 1);
+      } else {
+        moveFocus(e.role);
       }
-      if (e.device === 'keyboard') {
-        if (isField) return;
-        e.nativeEvent?.preventDefault();
-      }
-      moveFocus(dir);
     });
   }, []);
 }

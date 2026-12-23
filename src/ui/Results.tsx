@@ -1,37 +1,28 @@
 /**
- * The results screen (design 5a "SCORECARD") — three columns instead of one
- * centred ribbon, and every number gets a comparison:
- *
- *  · VERDICT — the grade slams in beside the percent, with the delta against
- *    your previous best as the third-largest thing on screen, and ONE status
- *    block that says whether this score counted (submitted / local-only and
- *    why) instead of three scattered one-liners.
- *  · BREAKDOWN — each judgment tier shows its count, its share, and the
- *    percent it cost you (counts × tapDancePoints, the same weights the score
- *    uses), so "where did I leak points" has an answer — called out in a
- *    sentence when one tier dominates.
- *  · PROGRESS — your recent attempts on this chart (ChartScore.history) and
- *    the live leaderboard around you.
- *
- * The reveal is an arcade cascade of one-shot CSS animations (index.css);
- * prefers-reduced-motion collapses them globally.
+ * The results: how it went, where the points went, and how that compares. The
+ * three actions are ordinary buttons walked by useMenuNav, so a pad, keyboard
+ * and mouse all press the same thing.
  */
-import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { chartKey, type ChartScore } from '../app/scores';
 import { tapDancePoints } from '../gameplay/scoring';
-import { fetchLeaderboard } from '../net/leaderboard';
 import { getIdentity } from '../net/identity';
-import type { LeaderboardResponse, ReplayEvent } from '../net/protocol';
+import { fetchLeaderboard } from '../net/leaderboard';
+import type { LeaderboardResponse } from '../net/protocol';
+import type { RoomPeer } from '../net/roomPeer';
 import { HoldNoteScore, TapNoteScore } from '../notes/noteTypes';
 import { difficultyToString } from '../song/difficulty';
 import type { Song } from '../song/song';
 import type { Steps } from '../song/steps';
-import { difficultyColor } from './difficultyUi';
-import { gradeColor, TimingBar } from './hud/PlayHud';
+import { DIFF_SLOT_NAMES, difficultySlot } from './difficultyUi';
+import { gradeColor } from './grades';
+import { TimingBar } from './hud/PlayHud';
 import { JUDGMENT_TIERS } from './judgmentTiers';
+import { Button, Heading, Screen } from './kit';
+import { KeyLegend } from './KeyLegend';
+import { RoomStandings } from './RoomStandings';
 import { useSettings } from './SettingsContext';
-
-const AC = '#ff5d47';
+import { useMenuNav } from './useMenuNav';
 
 export interface Result {
   percent: number;
@@ -49,632 +40,269 @@ export interface Result {
   isReplay: boolean;
 }
 
-/** Skin-neutral tier wording + palette, shared with the settings lifetime
- *  tallies (the in-play HUD uses the active skin's own wording instead). */
-const TIERS = JUDGMENT_TIERS;
-
-const MAX_TAP = tapDancePoints(TapNoteScore.W1);
-
-function SectionLabel({ children, right }: { children: string; right?: ReactNode }) {
-  return (
-    <div className="flex items-baseline gap-[10px]">
-      <span className="font-display text-[10px] tracking-[0.24em] text-[#ececec]/35">
-        {children}
-      </span>
-      <span className="h-px flex-1 bg-white/[0.07]" />
-      {right}
-    </div>
-  );
+interface Leak {
+  label: string;
+  color: string;
+  count: number;
+  /** Percentage points this cost. */
+  lost: number;
 }
 
-const BTN_OUTLINE =
-  'flex h-[52px] cursor-pointer items-center justify-center px-[24px] font-display text-[14px] tracking-[0.12em] text-[#ececec]/80 outline-none hover:text-[#ececec]';
+/**
+ * Where the missing percent went. Judgments cost their distance from a perfect
+ * hit; dropped holds forfeit their 3 points, mines take 2, and after failing the
+ * score freezes while notes keep passing — the remainder. Together the rows add
+ * up to exactly 100 minus the score.
+ */
+function breakdown(result: Result): { leaks: Leak[]; taps: number } {
+  const count = (tns: TapNoteScore) => result.counts[tns] ?? 0;
+  const holds = (hns: HoldNoteScore) => result.holdCounts[hns] ?? 0;
+  const perfect = tapDancePoints(TapNoteScore.W1);
+  const taps = JUDGMENT_TIERS.reduce((n, [tns]) => n + count(tns), 0);
+  const dropped = holds(HoldNoteScore.LetGo) + holds(HoldNoteScore.Missed);
+  const possible = taps * perfect + (dropped + holds(HoldNoteScore.Held)) * 3;
+  const cost = (points: number) => (possible > 0 ? (points / possible) * 100 : 0);
+
+  const leaks: Leak[] = JUDGMENT_TIERS.map(([tns, label, color]) => ({
+    label,
+    color,
+    count: count(tns),
+    lost: cost(count(tns) * (perfect - tapDancePoints(tns))),
+  }));
+  const mines = count(TapNoteScore.HitMine);
+  if (dropped > 0) {
+    leaks.push({
+      label: 'Dropped holds',
+      color: 'var(--color-ink)',
+      count: dropped,
+      lost: cost(dropped * 3),
+    });
+  }
+  if (mines > 0) {
+    leaks.push({
+      label: 'Mines hit',
+      color: 'var(--color-ink)',
+      count: mines,
+      lost: cost(mines * 2),
+    });
+  }
+  const rest = 100 - result.percent * 100 - leaks.reduce((sum, l) => sum + l.lost, 0);
+  if (result.failed && rest > 0.05) {
+    leaks.push({ label: 'After failing', color: 'var(--color-muted)', count: 0, lost: rest });
+  }
+  return { leaks, taps };
+}
 
 export function Results({
   song,
   chart,
   result,
   pbPercent,
-  effRate,
-  isVersus,
+  rate,
   isPractice,
-  doneSel,
-  ctaRef,
-  retryRef,
-  watchReplayRef,
+  room,
   onContinue,
   onRetry,
   onWatchReplay,
-  lastReplay,
-  children,
 }: {
   song: Song;
   chart: Steps;
   result: Result;
   /** Your stored best BEFORE this run (0..1), or null. */
   pbPercent: number | null;
-  effRate: number;
-  isVersus: boolean;
+  rate: number;
   isPractice: boolean;
-  doneSel: number;
-  ctaRef: RefObject<HTMLButtonElement>;
-  retryRef: RefObject<HTMLButtonElement>;
-  watchReplayRef: RefObject<HTMLButtonElement>;
+  /** The race this was, if it was one. */
+  room: RoomPeer | null;
   onContinue: () => void;
   onRetry: () => void;
-  onWatchReplay: (events: ReplayEvent[]) => void;
-  lastReplay: ReplayEvent[];
-  /** Versus: the standings block, rendered in place of the breakdown. */
-  children?: ReactNode;
+  onWatchReplay: () => void;
 }) {
   const { settings } = useSettings();
-  const gc = gradeColor(result.grade);
-  const pct = result.percent * 100;
-  const delta = pbPercent == null ? null : pct - pbPercent * 100;
+  const [revealed, setRevealed] = useState(room === null);
+  useMenuNav(onContinue);
 
-  /* ── submission status, in one block ─────────────────────────────────── */
-  const submitted = !result.isReplay && !result.keyboardBlocked && !isPractice;
+  const percent = result.percent * 100;
+  const { leaks, taps } = useMemo(() => breakdown(result), [result]);
+  const worst = leaks.reduce((a, b) => (b.lost > a.lost ? b : a));
+
   const caveat = result.isReplay
-    ? 'REPLAY — NOTHING RECORDED'
+    ? 'This was a replay, so nothing was recorded.'
     : isPractice
-      ? 'PRACTICE SECTION — SCORE NOT SAVED'
+      ? 'Practice runs aren’t saved.'
       : result.keyboardBlocked
-        ? 'KEYBOARD PLAY — NOT SENT TO THE LEADERBOARD'
-        : effRate !== 1
-          ? `RATE ×${effRate.toFixed(2)} — LOCAL RECORD NOT SAVED`
+        ? 'Keyboard plays aren’t sent to the leaderboard.'
+        : rate !== 1
+          ? `Played at ${rate.toFixed(2)}×, so your best at normal speed is unchanged.`
           : null;
+  const comparable = !result.isReplay && !isPractice && rate === 1;
+  const delta = comparable && pbPercent !== null ? percent - pbPercent * 100 : null;
 
-  /* ── leaderboard around you (fetched fresh — the submit just landed) ──── */
   const [board, setBoard] = useState<LeaderboardResponse | null>(null);
   useEffect(() => {
-    if (isVersus) return;
+    if (room) return;
     let alive = true;
-    // Give the fire-and-forget submit a beat to land before reading the board.
+    // Let this run's own submission land before reading the board.
     const t = setTimeout(() => {
-      void fetchLeaderboard(chartKey(song, chart), effRate, 10).then((b) => {
-        if (alive && b) setBoard(b);
+      void fetchLeaderboard(chartKey(song, chart), rate, 10).then((b) => {
+        if (alive) setBoard(b);
       });
     }, 600);
     return () => {
       alive = false;
       clearTimeout(t);
     };
-  }, [song, chart, effRate, isVersus]);
+  }, [song, chart, rate, room]);
   const me = getIdentity().playerId;
-  const myRow = board?.rows.find((r) => r.playerId === me) ?? null;
 
-  /* ── the breakdown numbers ────────────────────────────────────────────── */
-  const totalTaps = TIERS.reduce((a, [t]) => a + (result.counts[t] ?? 0), 0);
-  const hitTaps = totalTaps - (result.counts[TapNoteScore.Miss] ?? 0);
-  const holdsTotal =
-    (result.holdCounts[HoldNoteScore.Held] ?? 0) +
-    (result.holdCounts[HoldNoteScore.LetGo] ?? 0) +
-    (result.holdCounts[HoldNoteScore.Missed] ?? 0);
-  // Possible dance points, the denominator the % uses: every judged tap at W1
-  // weight plus every hold at held weight (3 each — holdDancePoints(Held)).
-  const possible = totalTaps * MAX_TAP + holdsTotal * 3;
-  const lostPct = (tns: TapNoteScore) =>
-    possible > 0
-      ? (((result.counts[tns] ?? 0) * (MAX_TAP - tapDancePoints(tns))) / possible) * 100
-      : 0;
-  // The non-tap leaks the tier table can't show: dropped holds forfeit their 3
-  // points, hit mines subtract 2, and once the run FAILS the judge freezes the
-  // numerator while notes keep resolving — that residual is "lost after
-  // failing". Together these reconcile the table to the headline percent.
-  const holdsDropped =
-    (result.holdCounts[HoldNoteScore.LetGo] ?? 0) + (result.holdCounts[HoldNoteScore.Missed] ?? 0);
-  const holdsLost = possible > 0 ? ((holdsDropped * 3) / possible) * 100 : 0;
-  const minesHit = result.counts[TapNoteScore.HitMine] ?? 0;
-  const minesLost = possible > 0 ? ((minesHit * 2) / possible) * 100 : 0;
-  const tierLostTotal = TIERS.reduce((a, [t]) => a + lostPct(t), 0);
-  const failedResidual = result.failed
-    ? Math.max(0, 100 - pct - tierLostTotal - holdsLost - minesLost)
-    : 0;
-  const biggestLeak = useMemo(() => {
-    let best: { label: string; color: string; lost: number; n: number } | null = null;
-    for (const [tns, label, color] of TIERS) {
-      if (tns === TapNoteScore.W1) continue;
-      const lost = lostPct(tns);
-      if (lost > 0.05 && (!best || lost > best.lost)) {
-        best = { label, color, lost, n: result.counts[tns] ?? 0 };
-      }
-    }
-    if (holdsLost > 0.05 && (!best || holdsLost > best.lost)) {
-      best = { label: 'DROPPED HOLDS', color: '#59f07f', lost: holdsLost, n: holdsDropped };
-    }
-    return best;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [result]);
-  const missLost = lostPct(TapNoteScore.Miss);
-
-  /* ── timing summary + the concrete next step ──────────────────────────── */
   const recentMs = result.offsets.slice(-60).map((o) => o * 1000);
   const meanMs = recentMs.length ? recentMs.reduce((a, b) => a + b, 0) / recentMs.length : null;
-  const suggest =
-    meanMs != null && Math.abs(meanMs) > 5 ? Math.round(settings.audioOffsetMs - meanMs) : null;
-
-  /* ── attempt history (this run included — recordPlay appended it) ─────── */
-  const history = result.best?.history ?? [];
-  const shown = history.slice(-8);
-  const histLo = Math.min(...shown, result.percent) * 100 - 1;
-  const histHi = Math.max(...shown, result.percent) * 100 + 0.4;
-
-  const diffName = difficultyToString(chart.difficulty);
+  const attempts = result.best?.history?.slice(-8) ?? [];
+  const low = Math.min(...attempts) - 0.01;
+  const high = Math.max(...attempts);
+  const slot = difficultySlot(difficultyToString(chart.difficulty));
 
   return (
-    <div
-      className="absolute inset-0 z-[2] flex flex-col overflow-hidden text-[#ececec] backdrop-blur-[2px] [font-variant-numeric:tabular-nums]"
-      style={{ background: 'rgba(5,6,8,.88)' }}
-    >
-      {/* Header band */}
-      <div
-        className="mx-auto flex w-full max-w-[1780px] flex-none items-baseline gap-5 px-[4%] pt-[40px]"
-        style={{ animation: 'dropIn 460ms cubic-bezier(.2,.8,.3,1) 100ms both' }}
-      >
-        <span className="font-display text-[14px] tracking-[0.32em] text-[#ececec]/50">
-          RESULTS
+    <Screen slot={slot} className="z-[2]">
+      <div className="flex h-[84px] flex-none items-center gap-5 bg-panel px-10">
+        <span className="heavy bg-armed px-3 py-1.5 text-[23px] leading-none text-void">
+          {DIFF_SLOT_NAMES[slot]} {chart.meter}
         </span>
-        <span className="flex-1" />
-        <span className="truncate font-display text-[19px] font-bold">
-          {song.displayFullTitle || 'Untitled'}
-        </span>
-        <span className="text-[13px] whitespace-nowrap text-[#ececec]/50">{song.artist}</span>
-        <span
-          className="font-display text-[12px] font-bold tracking-[0.1em] whitespace-nowrap"
-          style={{ color: '#0b0c0e', background: difficultyColor(diffName), padding: '3px 10px' }}
-        >
-          {diffName.toUpperCase()} {chart.meter}
-        </span>
+        <span className="heavy truncate text-[32px]">{song.displayFullTitle || 'Untitled'}</span>
+        <span className="truncate text-[21px] text-muted">{song.artist}</span>
       </div>
 
-      <div className="mx-auto flex w-full max-w-[1780px] min-h-0 flex-1 gap-[3%] overflow-y-auto px-[4%] pt-[30px] pb-[16px]">
-        {/* ── VERDICT ─────────────────────────────────────────────────────── */}
-        <div className="flex w-[30%] min-w-[380px] flex-none flex-col gap-[20px]">
-          <div className="flex items-center gap-[26px]">
+      <div className="flex min-h-0 flex-1 gap-14 overflow-hidden px-10 pt-9">
+        <div className="flex w-[430px] flex-none flex-col gap-6">
+          <div>
             <div
-              className="flex h-[170px] min-w-[170px] items-center justify-center border-2"
+              className="heavy text-[160px] leading-[0.82]"
               style={{
-                borderColor: gc,
-                background: `${gc}0d`,
-                boxShadow: `0 0 60px ${gc}44, inset 0 0 34px ${gc}24`,
-                animation: 'slamIn 460ms cubic-bezier(.2,.9,.3,1) 280ms both',
+                color: gradeColor(result.grade),
+                animation: 'slamIn 420ms cubic-bezier(.2,.9,.3,1) both',
               }}
             >
-              <span
-                className="font-display leading-none font-bold"
-                style={{
-                  color: gc,
-                  fontSize: result.grade.length > 2 ? 66 : 92,
-                  textShadow: `0 0 30px ${gc}aa`,
-                }}
-              >
-                {result.grade}
+              {result.grade}
+            </div>
+            <div className="heavy mt-6 text-[72px] leading-[0.9]">{percent.toFixed(2)}%</div>
+            <div className="mt-3 text-[23px] text-muted">
+              <span className={`font-bold ${result.failed ? 'text-accent' : 'text-good'}`}>
+                {result.failed ? 'Failed' : 'Cleared'}
               </span>
-            </div>
-            <div className="flex flex-col items-start gap-[6px]">
-              <div
-                className="font-display text-[62px] leading-none font-bold"
-                style={{ animation: 'popIn 420ms cubic-bezier(.2,1.1,.3,1) 420ms both' }}
-              >
-                {pct.toFixed(2)}
-                <span className="text-[32px] text-[#ececec]/50">%</span>
-              </div>
-              <div
-                className="font-display text-[17px] font-bold tracking-[0.24em]"
-                style={{
-                  color: result.failed ? AC : '#59f07f',
-                  animation: 'fadeIn 320ms linear 700ms both',
-                }}
-              >
-                {result.failed ? 'FAILED' : 'CLEARED'}
-              </div>
-              {/* A rate-modded / practice / replay run isn't comparable to the
-                  stored 1.0× best — no delta theatre for those. */}
-              {delta != null && !caveat ? (
-                <div
-                  className="mt-1 flex items-baseline gap-[10px] origin-left"
-                  style={{ animation: 'popIn 420ms cubic-bezier(.2,1.1,.3,1) 1450ms both' }}
-                >
-                  <span
-                    className="font-display text-[26px] font-bold"
-                    style={{
-                      color: delta >= 0 ? '#59f07f' : '#ff9d3d',
-                      textShadow: delta >= 0 ? '0 0 22px rgba(89,240,127,.6)' : undefined,
-                    }}
-                  >
-                    {delta >= 0 ? '▲ +' : '▼ '}
+              {delta !== null && (
+                <>
+                  ,{' '}
+                  <span className={`font-bold ${delta >= 0 ? 'text-good' : 'text-warn'}`}>
+                    {delta >= 0 ? '+' : ''}
                     {delta.toFixed(2)}
-                  </span>
-                  <span className="text-[13px] text-[#ececec]/50">
-                    on your best of {(pbPercent! * 100).toFixed(2)}%
-                  </span>
-                </div>
-              ) : (
-                <div
-                  className="mt-1 text-[13px] tracking-[0.1em] text-[#ececec]/45"
-                  style={{ animation: 'fadeIn 320ms linear 1450ms both' }}
-                >
-                  {caveat
-                    ? pbPercent != null
-                      ? `YOUR 1.00× BEST: ${(pbPercent * 100).toFixed(2)}%`
-                      : 'NOT COMPARABLE TO A RECORD'
-                    : 'FIRST SCORE ON THIS CHART'}
-                </div>
+                  </span>{' '}
+                  against your best
+                </>
               )}
+              {comparable && pbPercent === null && ', your first score here'}
             </div>
-          </div>
-
-          {/* Whether this score counted — one status block, not three lines. */}
-          <div
-            className="flex items-center gap-[14px] px-[18px] py-[13px]"
-            style={{
-              background: caveat ? 'rgba(255,207,61,.07)' : 'rgba(89,240,127,.08)',
-              boxShadow: caveat
-                ? 'inset 0 0 0 1px rgba(255,207,61,.35)'
-                : 'inset 0 0 0 1px rgba(89,240,127,.4)',
-              animation: 'riseIn 440ms cubic-bezier(.2,.8,.3,1) 1600ms both',
-            }}
-          >
-            <span className="text-[18px]" style={{ color: caveat ? '#ffcf3d' : '#59f07f' }}>
-              {caveat ? '▲' : result.isNewRecord && !result.failed ? '★' : '✓'}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div
-                className="font-display text-[14px] font-bold tracking-[0.12em]"
-                style={{ color: caveat ? '#ffcf3d' : '#59f07f' }}
-              >
-                {caveat ??
-                  (result.isNewRecord && !result.failed
-                    ? 'NEW RECORD — SUBMITTED'
-                    : 'SUBMITTED TO THE LEADERBOARD')}
+            {result.isNewRecord && !result.failed && (
+              <div className="heavy mt-3 inline-block bg-armed px-3 py-1 text-[25px] text-void">
+                New record
               </div>
-              {submitted && myRow && (
-                <div className="mt-[2px] text-[12px] text-[#ececec]/60">
-                  You are <span className="font-bold text-[#ececec]">#{myRow.rank}</span> of{' '}
-                  {board?.total} on this chart.
-                </div>
-              )}
-            </div>
+            )}
           </div>
-
-          {/* THIS RUN */}
+          {caveat && <div className="text-[20px] text-warn">{caveat}</div>}
           <div>
-            <div className="font-display text-[10px] tracking-[0.24em] text-[#ececec]/35">
-              THIS RUN
+            <Heading>Timing</Heading>
+            <div className="mt-2">
+              <TimingBar recentMs={recentMs} meanMs={meanMs} />
             </div>
-            <div className="mt-[10px] grid grid-cols-3 gap-px bg-white/[0.07]">
-              {(
-                [
-                  [
-                    'MAX COMBO',
-                    String(result.maxCombo),
-                    `${result.counts[TapNoteScore.Miss] ?? 0} break${(result.counts[TapNoteScore.Miss] ?? 0) === 1 ? '' : 's'}`,
-                    '#ececec',
-                  ],
-                  ['NOTES HIT', String(hitTaps), `of ${totalTaps}`, '#ececec'],
-                  [
-                    'AVG TIMING',
-                    meanMs == null ? '—' : `${meanMs >= 0 ? '+' : ''}${meanMs.toFixed(1)}`,
-                    meanMs == null
-                      ? 'no taps'
-                      : meanMs > 5
-                        ? 'ms late'
-                        : meanMs < -5
-                          ? 'ms early'
-                          : 'ms — on time',
-                    meanMs != null && Math.abs(meanMs) > 5 ? '#ffcf3d' : '#ececec',
-                  ],
-                ] as const
-              ).map(([label, value, note, color]) => (
-                <div key={label} className="bg-[#050506] px-[13px] py-[11px]">
-                  <div className="text-[10px] tracking-[0.18em] text-[#ececec]/35">{label}</div>
-                  <div
-                    className="mt-[3px] font-display text-[23px] font-bold tabular-nums"
-                    style={{ color }}
-                  >
-                    {value}
-                  </div>
-                  <div className="text-[11px] text-[#ececec]/40">{note}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* TIMING — the same bar as the in-play HUD, plus the next step. */}
-          <div>
-            <SectionLabel
-              right={
-                meanMs != null ? (
-                  <span
-                    className="text-[12px]"
-                    style={{ color: Math.abs(meanMs) > 5 ? '#ffcf3d' : '#59f07f' }}
-                  >
-                    avg {meanMs >= 0 ? '+' : ''}
-                    {meanMs.toFixed(1)} ms {meanMs > 5 ? 'late' : meanMs < -5 ? 'early' : ''}
-                  </span>
-                ) : undefined
-              }
-            >
-              TIMING
-            </SectionLabel>
-            <div className="mt-[10px]">
-              <TimingBar recentMs={recentMs} meanMs={meanMs} k={0.72} showCaption={false} />
-            </div>
-            {suggest != null && (
-              <div className="mt-[8px] text-[13px] text-[#ececec]/55">
-                Nudging <span className="text-[#ececec]">AUDIO OFFSET</span> to {suggest} ms would
-                centre you.
+            {meanMs !== null && Math.abs(meanMs) > 5 && (
+              <div className="mt-2 text-[18px] text-muted">
+                An audio offset of {Math.round(settings.audioOffsetMs - meanMs)} ms would center it.
               </div>
             )}
           </div>
         </div>
 
-        {/* ── BREAKDOWN (or the versus standings) ─────────────────────────── */}
-        <div
-          className="min-w-0 flex-1"
-          style={{ animation: 'riseIn 440ms cubic-bezier(.2,.8,.3,1) 820ms both' }}
-        >
-          {isVersus ? (
-            <div className="flex flex-col items-center pt-2">{children}</div>
+        <div className="min-w-0 flex-1">
+          {room ? (
+            <RoomStandings room={room} revealed={revealed} onRevealed={() => setRevealed(true)} />
           ) : (
-            <div className="flex flex-col gap-[14px]">
-              <div className="font-display text-[10px] tracking-[0.24em] text-[#ececec]/35">
-                WHERE THE POINTS WENT
+            <>
+              <Heading>Where the points went</Heading>
+              <div className="mt-3 mb-4 flex h-[18px] gap-[3px]">
+                {leaks.map(
+                  (l) =>
+                    l.count > 0 && (
+                      <div key={l.label} style={{ flex: l.count, background: l.color }} />
+                    ),
+                )}
               </div>
-
-              {totalTaps > 0 && (
-                <div className="flex h-[13px] gap-px">
-                  {TIERS.map(([tns, , color]) => {
-                    const n = result.counts[tns] ?? 0;
-                    if (n === 0) return null;
-                    return (
-                      <div
-                        key={tns}
-                        style={{ width: `${(n / totalTaps) * 100}%`, background: color }}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-
-              <div>
-                <div className="grid h-[26px] grid-cols-[1fr_88px_74px_104px] items-center gap-3 font-display text-[10px] tracking-[0.2em] text-[#ececec]/35">
-                  <span />
-                  <span className="text-right">COUNT</span>
-                  <span className="text-right">SHARE</span>
-                  <span className="text-right">% LOST</span>
-                </div>
-                {TIERS.map(([tns, label, color]) => {
-                  const n = result.counts[tns] ?? 0;
-                  const lost = lostPct(tns);
-                  return (
-                    <div
-                      key={tns}
-                      className="grid h-[42px] grid-cols-[1fr_88px_74px_104px] items-center gap-3 border-b border-white/[0.05]"
-                    >
-                      <span className="flex items-center gap-[10px]">
-                        <span className="h-2 w-2" style={{ background: color }} />
-                        <span
-                          className="font-display text-[16px] font-semibold tracking-[0.08em]"
-                          style={{ color }}
-                        >
-                          {label}
-                        </span>
-                      </span>
-                      <span className="text-right font-display text-[20px] font-bold">{n}</span>
-                      <span className="text-right text-[13px] text-[#ececec]/45">
-                        {totalTaps > 0 ? `${((n / totalTaps) * 100).toFixed(1)}%` : '—'}
-                      </span>
-                      <span
-                        className="text-right font-display text-[16px] font-bold"
-                        style={{
-                          color:
-                            lost >= 1
-                              ? '#c86bff'
-                              : lost > 0
-                                ? 'rgba(236,236,236,.7)'
-                                : 'rgba(236,236,236,.3)',
-                        }}
-                      >
-                        {lost > 0 ? lost.toFixed(2) : '—'}
-                      </span>
-                    </div>
-                  );
-                })}
-                {/* The leaks the tap tiers can't show — so the column actually
-                    reconciles with the headline percent. */}
-                {holdsTotal > 0 && (
-                  <div className="grid h-[42px] grid-cols-[1fr_88px_74px_104px] items-center gap-3 border-b border-white/[0.05]">
-                    <span className="flex items-center gap-[10px]">
-                      <span className="h-2 w-2 bg-[#59f07f]" />
-                      <span className="font-display text-[16px] font-semibold tracking-[0.08em] text-[#59f07f]">
-                        DROPPED HOLDS
-                      </span>
+              <div className="text-[24px] leading-[1.75]">
+                {leaks.map((l) => (
+                  <div key={l.label} className="flex">
+                    <span className="flex-1 font-semibold" style={{ color: l.color }}>
+                      {l.label}
                     </span>
-                    <span className="text-right font-display text-[20px] font-bold">
-                      {holdsDropped}
-                    </span>
-                    <span className="text-right text-[13px] text-[#ececec]/45">
-                      of {holdsTotal}
-                    </span>
-                    <span
-                      className="text-right font-display text-[16px] font-bold"
-                      style={{
-                        color:
-                          holdsLost >= 1
-                            ? '#c86bff'
-                            : holdsLost > 0
-                              ? 'rgba(236,236,236,.7)'
-                              : 'rgba(236,236,236,.3)',
-                      }}
-                    >
-                      {holdsLost > 0 ? holdsLost.toFixed(2) : '—'}
+                    <span className="w-[110px] text-right font-bold">{l.count || ''}</span>
+                    <span className="w-[140px] text-right text-muted">
+                      {l.lost > 0.004 ? `−${l.lost.toFixed(2)}%` : ''}
                     </span>
                   </div>
-                )}
-                {minesHit > 0 && (
-                  <div className="grid h-[42px] grid-cols-[1fr_88px_74px_104px] items-center gap-3 border-b border-white/[0.05]">
-                    <span className="flex items-center gap-[10px]">
-                      <span className="h-2 w-2 bg-[#e01818]" />
-                      <span className="font-display text-[16px] font-semibold tracking-[0.08em] text-[#e01818]">
-                        MINES HIT
-                      </span>
-                    </span>
-                    <span className="text-right font-display text-[20px] font-bold">
-                      {minesHit}
-                    </span>
-                    <span className="text-right text-[13px] text-[#ececec]/45">−2 each</span>
-                    <span className="text-right font-display text-[16px] font-bold text-[#ececec]/70">
-                      {minesLost.toFixed(2)}
-                    </span>
-                  </div>
-                )}
-                {failedResidual > 0.05 && (
-                  <div className="grid h-[42px] grid-cols-[1fr_88px_74px_104px] items-center gap-3 border-b border-white/[0.05]">
-                    <span className="flex items-center gap-[10px]">
-                      <span className="h-2 w-2" style={{ background: AC }} />
-                      <span
-                        className="font-display text-[16px] font-semibold tracking-[0.08em]"
-                        style={{ color: AC }}
-                      >
-                        AFTER FAILING
-                      </span>
-                    </span>
-                    <span className="text-right font-display text-[20px] font-bold">—</span>
-                    <span className="text-right text-[13px] text-[#ececec]/45">
-                      scoring stopped
-                    </span>
-                    <span className="text-right font-display text-[16px] font-bold text-[#c86bff]">
-                      {failedResidual.toFixed(2)}
-                    </span>
-                  </div>
-                )}
-                <div className="grid h-[42px] grid-cols-[1fr_88px_74px_104px] items-center gap-3 border-t border-white/20">
-                  <span className="font-display text-[15px] tracking-[0.08em] text-[#ececec]/60">
-                    MAX COMBO
-                  </span>
-                  <span className="text-right font-display text-[20px] font-bold">
-                    {result.maxCombo}
-                  </span>
-                  <span className="text-right text-[13px] text-[#ececec]/45">
-                    {result.counts[TapNoteScore.Miss] ?? 0} breaks
-                  </span>
-                  <span className="text-right font-display text-[16px] font-bold text-[#ececec]/50">
-                    —
-                  </span>
+                ))}
+                <div className="mt-2 flex border-t-2 border-line pt-1">
+                  <span className="flex-1 text-muted">Max combo</span>
+                  <span className="w-[110px] text-right font-bold">{result.maxCombo}</span>
+                  <span className="w-[140px] text-right text-muted">of {taps}</span>
                 </div>
               </div>
-
-              {biggestLeak && (
-                <div
-                  className="px-[16px] py-[12px]"
-                  style={{
-                    background: 'rgba(200,107,255,.08)',
-                    boxShadow: 'inset 0 0 0 1px rgba(200,107,255,.32)',
-                  }}
-                >
-                  <div className="text-[13px] leading-[1.5] text-[#ececec]/75">
-                    Your biggest leak is{' '}
-                    <span className="font-bold" style={{ color: biggestLeak.color }}>
-                      {biggestLeak.label}
-                    </span>{' '}
-                    — {biggestLeak.n} note{biggestLeak.n === 1 ? '' : 's'} cost you{' '}
-                    <span className="font-bold text-[#ececec]">{biggestLeak.lost.toFixed(2)}%</span>
-                    {biggestLeak.label !== 'MISS' && biggestLeak.lost > missLost
-                      ? ` — more than your ${result.counts[TapNoteScore.Miss] ?? 0} misses did. That's a timing problem, not an accuracy one.`
-                      : '.'}
-                  </div>
+              {worst.lost > 0.05 && worst.count > 0 && (
+                <div className="mt-4 text-[20px] text-muted">
+                  Most of what you lost was{' '}
+                  <span className="font-bold text-ink">
+                    {worst.count} {worst.label.toLowerCase()}
+                  </span>
+                  , costing {worst.lost.toFixed(2)}%.
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
 
-        {/* ── PROGRESS ────────────────────────────────────────────────────── */}
-        {!isVersus && (
-          <div
-            className="flex w-[26%] min-w-[320px] flex-none flex-col gap-[22px]"
-            style={{ animation: 'riseIn 440ms cubic-bezier(.2,.8,.3,1) 980ms both' }}
-          >
-            {shown.length > 1 && (
+        {!room && (
+          <div className="flex w-[400px] flex-none flex-col gap-8">
+            {attempts.length > 1 && (
               <div>
-                <SectionLabel>{`YOUR LAST ${shown.length} ATTEMPTS`}</SectionLabel>
-                <div className="mt-[12px] flex h-[104px] items-end gap-2">
-                  {shown.map((h, i) => {
-                    const mine = i === shown.length - 1;
-                    const frac = Math.max(
-                      0.04,
-                      (h * 100 - histLo) / Math.max(0.1, histHi - histLo),
-                    );
-                    return (
+                <Heading>Your last {attempts.length} plays</Heading>
+                <div className="mt-3 flex h-[130px] items-end gap-2">
+                  {attempts.map((a, i) => (
+                    <div
+                      key={i}
+                      className="flex h-full flex-1 flex-col justify-end text-center text-[16px] font-bold"
+                    >
+                      {(a * 100).toFixed(1)}
                       <div
-                        key={i}
-                        className="flex h-full flex-1 flex-col items-center justify-end gap-[5px]"
-                      >
-                        <span
-                          className="text-[11px] font-bold tabular-nums"
-                          style={{ color: mine ? AC : 'rgba(236,236,236,.45)' }}
-                        >
-                          {(h * 100).toFixed(2)}
-                        </span>
-                        <div
-                          className="w-full"
-                          style={{
-                            height: `${frac * 100}%`,
-                            background: mine ? AC : 'rgba(236,236,236,.22)',
-                          }}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-[7px] text-[11px] text-[#ececec]/40">
-                  Oldest on the left · this run in coral
+                        className={i === attempts.length - 1 ? 'bg-armed' : 'bg-line'}
+                        style={{ height: `${10 + ((a - low) / (high - low)) * 70}%` }}
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
-
             {board && board.rows.length > 0 && (
               <div>
-                <SectionLabel
-                  right={
-                    <span className="text-[11px] text-[#ececec]/40 tabular-nums">
-                      {board.total} PLAYERS
-                    </span>
-                  }
-                >
-                  LEADERBOARD
-                </SectionLabel>
-                <div className="mt-[10px]">
-                  {board.rows.slice(0, 7).map((r) => {
-                    const mine = r.playerId === me;
-                    return (
-                      <div
-                        key={r.playerId}
-                        className="grid h-[33px] grid-cols-[44px_1fr_86px_38px] items-center gap-2 border-b border-white/[0.05] px-[10px]"
-                        style={
-                          mine
-                            ? {
-                                background:
-                                  'linear-gradient(90deg, rgba(89,240,127,.20), rgba(89,240,127,.04))',
-                                boxShadow: 'inset 0 0 0 1px rgba(89,240,127,.5)',
-                                color: '#59f07f',
-                              }
-                            : undefined
-                        }
-                      >
-                        <span className="font-bold opacity-75 tabular-nums">#{r.rank}</span>
-                        <span className="min-w-0 truncate text-[13px]">
-                          {r.playerName}
-                          {mine ? ' ★' : ''}
-                        </span>
-                        <span className="text-right font-display text-[14px] font-bold tabular-nums">
-                          {(r.percent * 100).toFixed(2)}%
-                        </span>
-                        <span className="text-right text-[12px] opacity-70">{r.grade}</span>
-                      </div>
-                    );
-                  })}
+                <Heading right={`${board.total} ${board.total === 1 ? 'player' : 'players'}`}>
+                  Leaderboard
+                </Heading>
+                <div className="mt-2 text-[21px]">
+                  {board.rows.slice(0, 8).map((r) => (
+                    <div
+                      key={r.playerId}
+                      className={`flex gap-3 px-3 py-1 ${r.playerId === me ? 'bg-armed font-bold text-void' : ''}`}
+                    >
+                      <span className="w-[40px]">#{r.rank}</span>
+                      <span className="min-w-0 flex-1 truncate">{r.playerName}</span>
+                      <span className="font-bold">{(r.percent * 100).toFixed(2)}%</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -682,85 +310,32 @@ export function Results({
         )}
       </div>
 
-      {/* ── ACTION BAR — real buttons, one filled primary ────────────────── */}
-      <div
-        className="flex h-[88px] flex-none items-center gap-[14px] border-t border-white/[0.09] bg-[#0e0f12] px-[4%]"
-        style={{ animation: 'riseIn 440ms cubic-bezier(.2,.8,.3,1) 1750ms both' }}
-      >
-        <button
-          ref={ctaRef}
-          onClick={onContinue}
-          className="flex h-[52px] cursor-pointer items-center justify-center px-[42px] font-display text-[17px] font-bold tracking-[0.2em] outline-none"
-          style={{
-            background: AC,
-            color: '#0b0c0e',
-            // ONE selection treatment for the whole bar: a white inset keyline
-            // + coral glow (readable on the filled and the outlined buttons).
-            boxShadow: doneSel === 0 ? `inset 0 0 0 2px #fff, 0 0 20px ${AC}66` : undefined,
-          }}
+      <div className="flex flex-none gap-4 px-10 py-6">
+        <Button
+          primary
+          className="h-[60px]! min-w-[230px] text-[25px]!"
+          onClick={() => (revealed ? onContinue() : setRevealed(true))}
         >
-          CONTINUE ▸
-        </button>
-        {!isVersus && (
-          <button
-            ref={retryRef}
-            onClick={onRetry}
-            className={BTN_OUTLINE}
-            style={{
-              boxShadow:
-                doneSel === 1
-                  ? `inset 0 0 0 2px #fff, 0 0 20px ${AC}66`
-                  : 'inset 0 0 0 1px rgba(255,255,255,.18)',
-              color: doneSel === 1 ? '#ececec' : undefined,
-            }}
-          >
-            RETRY
-          </button>
+          {revealed ? 'Continue' : 'Skip'}
+        </Button>
+        {!room && (
+          <Button className="h-[60px]! min-w-[170px] text-[22px]!" onClick={onRetry}>
+            Play again
+          </Button>
         )}
-        {!isVersus && !result.isReplay && (
-          <button
-            ref={watchReplayRef}
-            onClick={() => onWatchReplay(lastReplay)}
-            className={BTN_OUTLINE}
-            style={{
-              boxShadow:
-                doneSel === 2
-                  ? `inset 0 0 0 2px #fff, 0 0 20px ${AC}66`
-                  : 'inset 0 0 0 1px rgba(255,255,255,.18)',
-              color: doneSel === 2 ? '#ececec' : undefined,
-            }}
-          >
-            WATCH REPLAY
-          </button>
+        {!room && !result.isReplay && (
+          <Button className="h-[60px]! min-w-[170px] text-[22px]!" onClick={onWatchReplay}>
+            Watch replay
+          </Button>
         )}
-        <span className="flex-1" />
-        {
-          // Versus has one action and START's first press skips the standings
-          // reveal — the legend must not advertise a dead ▲▼.
-          (
-            (isVersus
-              ? [
-                  ['START', 'SKIP · CONTINUE'],
-                  ['SELECT', 'BACK TO SONGS'],
-                ]
-              : [
-                  ['▲▼', 'ACTION'],
-                  ['START', 'CONFIRM'],
-                  ['SELECT', 'BACK TO SONGS'],
-                ]) as ReadonlyArray<readonly [string, string]>
-          ).map(([key, act]) => (
-            <span
-              key={key}
-              className="flex items-center gap-[9px] pl-[22px] font-display text-[12px] tracking-[0.12em]"
-            >
-              <span className="inline-flex h-[22px] min-w-[26px] items-center justify-center border border-white/[0.18] px-[6px] text-[11px] text-[#ececec]">
-                {key}
-              </span>
-              <span className="text-[#ececec]/55">{act}</span>
-            </span>
-          ))
-        }
       </div>
-    </div>
+      <KeyLegend
+        actions={{
+          leftright: room ? null : 'Choose',
+          start: room ? (revealed ? 'Continue' : 'Skip') : 'Confirm',
+          select: 'Back to songs',
+        }}
+      />
+    </Screen>
   );
 }

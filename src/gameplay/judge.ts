@@ -475,4 +475,34 @@ export class Judge {
     const percent = this.possibleGrade > 0 ? actual / this.possibleGrade : 0;
     return gradeFromPercent(percent);
   }
+
+  /**
+   * Score and grade over the notes judged so far, for showing mid-song: the real
+   * percent counts up from zero, so it reads as a D until the last chorus. Null
+   * before the first note; equal to the final result after the last.
+   */
+  get soFar(): { percent: number; grade: string } | null {
+    let dance = 0;
+    let grade = 0;
+    let earned = 0;
+    for (const k in this.tapCounts) {
+      const tns: TapNoteScore = Number(k);
+      const n = this.tapCounts[k];
+      earned += n * tapGradePoints(tns);
+      if (tns === TapNoteScore.HitMine || tns === TapNoteScore.AvoidMine) continue;
+      dance += n * tapDancePoints(TapNoteScore.W1);
+      grade += n * tapGradePoints(TapNoteScore.W1);
+    }
+    for (const k in this.holdCounts) {
+      const n = this.holdCounts[k];
+      earned += n * holdGradePoints(Number(k));
+      dance += n * holdDancePoints(HoldNoteScore.Held);
+      grade += n * holdGradePoints(HoldNoteScore.Held);
+    }
+    if (dance === 0) return null;
+    return {
+      percent: Math.max(0, this.actualDance / dance),
+      grade: this.failed ? 'F' : gradeFromPercent(earned / grade),
+    };
+  }
 }

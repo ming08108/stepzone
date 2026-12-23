@@ -22,14 +22,17 @@ npm test        # unit tests: MSD parser, timing, note grid, sync clock, judgmen
 npm run build   # strict typecheck + production build
 ```
 
-Songs load straight from disk: pick (or drop) song folders, packs, or whole
-Songs directories on the song-select screen — the FOLDERS panel manages the
-list (enable/disable/remove). In Chromium browsers every folder is remembered,
+Songs load straight from disk: drop song folders, packs, or whole Songs
+directories on the song list, or manage them under **Song folders** in the
+sidebar. In Chromium browsers every folder is remembered,
 so the library reloads on the next visit after a single keypress re-grant
 (pick "Allow on every visit" in the prompt to make it fully automatic).
 
 Play with <kbd>←</kbd> <kbd>↓</kbd> <kbd>↑</kbd> <kbd>→</kbd> (or D F J K), or a
-gamepad / dance pad. The "Inspect" tab shows the parsed song/timing/notes.
+gamepad / dance pad. Every menu works from a pad alone: four arrows, START and
+SELECT. Hold an arrow to scroll, press SELECT on the song list for packs,
+favorites, sorting, letter jumps and settings, and read the bar at the bottom of
+each screen for what the buttons do there.
 
 ## Rendering
 
@@ -37,13 +40,13 @@ The note field renders on **WebGPU**: one instanced-quad pipeline over a
 baked texture atlas draws the whole frame in a handful of draw calls, with no
 per-frame canvas work. Two looks ship on the same field through a `GpuSkin`
 split — an arcade (DDR A3) skin and an ITG (Simply Love) skin — picked in
-Player Options. WebGPU is required to play; there is no canvas fallback.
+Play options. WebGPU is required to play; there is no canvas fallback.
 
 |              Arcade — DDR A3              |          ITG — Simply Love          |
 | :---------------------------------------: | :---------------------------------: |
 | ![Arcade skin](docs/img/field-arcade.jpg) | ![ITG skin](docs/img/field-itg.jpg) |
 
-An in-app render benchmark (OPTIONS → DISPLAY → **Run render benchmark**, or
+An in-app render benchmark (Settings → Display → **Performance test**, or
 open `/?bench=auto`) measures the real GPU time of each presented frame via
 WebGPU timestamp queries. The design, the pass order, and the numbers are in
 [`docs/RENDER-PERF.md`](docs/RENDER-PERF.md).
@@ -59,7 +62,7 @@ system — an authored clip library blended by an animation state machine, with
 the feet placed by the [StepParity](#song-analysis) foot-placement solver so it
 foots the actual arrows (crossovers and all), a dynamic orbiting camera, and the
 model recolored to the scene's palette. Force it on for every song with
-`BACKGROUND: DANCE` in Player Options; drive the dancer by hand at `?dancer`.
+**Background: Dance** in Play options; drive the dancer by hand at `?dancer`.
 
 ## Song analysis
 

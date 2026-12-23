@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { GameSession } from '../game/session';
 import { Judge } from '../gameplay/judge';
 import { DEFAULT_WINDOWS } from '../gameplay/windows';
@@ -14,32 +14,29 @@ import { chartKey, loadScores, recordPlay } from '../app/scores';
 import { submitScore } from '../net/leaderboard';
 import { type PlayResult, type ReplayEvent } from '../net/protocol';
 import { chartDataOf } from '../song/chartData';
-import { RoomStandings } from './RoomRace';
 import { addSongPlay, addSteps, recordPlayEnd } from '../app/stats';
 import type { PlayRequest } from './playRequest';
 import { roomState, subscribeRoom } from './roomStore';
 import { useControls } from './useControls';
 import { useSettings } from './SettingsContext';
-import { useSyncExternalStore } from 'react';
-import { PlayHud } from './hud/PlayHud';
+import { PlayHud, QuitHint } from './hud/PlayHud';
 import { useHudTelemetry } from './hud/useHudTelemetry';
 import { LoadingSplash } from './LoadingSplash';
+import { Button } from './kit';
 import { Results, type Result } from './Results';
+import { copyKeyOf } from './songSelectModel';
 import { recordPlayOffsets } from '../app/offsetLog';
 
 type Phase = 'ready' | 'playing' | 'done' | 'error';
 
-const AC = '#ff5d47';
 /** How long `back` must be held mid-song to quit (stray taps don't drop out). */
 const QUIT_HOLD_MS = 900;
 
-const CTL_BTN =
-  'border border-white/15 bg-black/30 px-3 py-1.5 text-[12px] tracking-[0.12em] text-[#ececec]/70 hover:border-[#ff5d47] hover:text-[#ececec]';
-
-/** Live FPS counter (rendered over the playfield). */
-function FpsMeter() {
+/** Frames drawn per second, updated twice a second while `active`. */
+function useFps(active: boolean): number {
   const [fps, setFps] = useState(0);
   useEffect(() => {
+    if (!active) return;
     let raf = 0;
     let frames = 0;
     let last = performance.now();
@@ -54,19 +51,12 @@ function FpsMeter() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, []);
-  return (
-    <div className="absolute bottom-4 right-4 z-[3] text-[12px] tracking-[0.12em] text-[#ececec]/45 [font-variant-numeric:tabular-nums]">
-      {fps} FPS
-    </div>
-  );
+  }, [active]);
+  return fps;
 }
 
 export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) {
   const { settings } = useSettings();
-  // The DOM HUD samples the live session at 15 Hz (solo only — in versus the
-  // column it occupies is where 2P's field renders).
-  const [hudFps, setHudFps] = useState(0);
   // Your stored best on this chart before the CURRENT run (re-read on every
   // start, so a RETRY after a new record compares against the fresh best).
   const [pbPercent, setPbPercent] = useState<number | null>(() => {
@@ -80,40 +70,16 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<GameSession | null>(null);
-  const ctaRef = useRef<HTMLButtonElement>(null);
-  const retryRef = useRef<HTMLButtonElement>(null);
-  const watchReplayRef = useRef<HTMLButtonElement>(null);
-  // Results screen: ▲▼ moves through CONTINUE (0) / RETRY (1) / WATCH REPLAY (2)
-  // on the pad. RETRY + WATCH REPLAY exist for solo, non-replay plays only.
-  const [doneSel, setDoneSel] = useState(0);
-  const doneSelRef = useRef(0);
-  doneSelRef.current = doneSel;
   const bgUrlRef = useRef<string | null>(null);
   const bgMediaRef = useRef<HTMLVideoElement | ImageBitmap | null>(null);
   const [phase, setPhase] = useState<Phase>('ready');
   const [result, setResult] = useState<Result | null>(null);
   const [loopNum, setLoopNum] = useState(1);
   // Pre-song splash progress (GameSession.onLoadStage milestones).
-  const [loadStage, setLoadStage] = useState({ stage: 'PREPARING', frac: 0.05 });
+  const [loadStage, setLoadStage] = useState({ stage: 'Getting ready', frac: 0.05 });
   const telemetry = useHudTelemetry(sessionRef, phase === 'playing');
-  // FPS readout for the HUD's bottom strip (the old FpsMeter loop, hoisted).
-  useEffect(() => {
-    if (phase !== 'playing') return;
-    let raf = 0;
-    let frames = 0;
-    let last = performance.now();
-    const loop = (t: number) => {
-      frames++;
-      if (t - last >= 500) {
-        setHudFps(Math.round((frames * 1000) / (t - last)));
-        frames = 0;
-        last = t;
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [phase]);
+  const fps = useFps(phase === 'playing');
+  const [viewport, setViewport] = useState({ w: innerWidth, h: innerHeight });
   // Hold-to-quit: `back` held mid-song for QUIT_HOLD_MS exits (with a fill).
   const [quitting, setQuitting] = useState(false);
   const quitTimerRef = useRef<number | null>(null);
@@ -132,7 +98,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
   // Which devices produced NOTE inputs this run (menu keys ignored). A keyboard
   // note press holds the play back from the leaderboard; a pad-only run submits.
   const noteInputRef = useRef({ keyboard: false, pad: false });
-  // The input log of the play just finished — replayed in place by WATCH REPLAY
+  // The input log of the play just finished — replayed in place by "Watch replay"
   // without a storage round-trip.
   const lastReplayRef = useRef<ReplayEvent[]>([]);
 
@@ -155,9 +121,6 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
   useEffect(() => {
     if (phase === 'playing') playStartedAtRef.current = performance.now();
   }, [phase]);
-  // Standings reveal (results screen): first confirm skips, later ones continue.
-  const [skipSignal, setSkipSignal] = useState(0);
-  const standingsRevealedRef = useRef(false);
 
   // Stream to the rivals while playing: freshly-judged notes (their copy of
   // our playfield) every tick, the scoreboard snap every other tick. Derived
@@ -256,6 +219,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
     const onResize = () => {
       const c = canvasRef.current;
       if (c) sessionRef.current?.resize(c.clientWidth, c.clientHeight);
+      setViewport({ w: innerWidth, h: innerHeight });
     };
     window.addEventListener('resize', onResize);
     document.addEventListener('fullscreenchange', onResize);
@@ -268,8 +232,8 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
   // Unified input (keyboard + gamepad -> roles, one bus). While playing, the
   // directional roles are note columns: event timestamps ride through to
   // press()/release() untouched so judging stays on the audible axis (keyboard
-  // = real event time, gamepad = frame-quantized). On the ready/done overlays,
-  // confirm activates the primary button and back exits.
+  // = real event time, gamepad = frame-quantized). The results screen handles its
+  // own input (useMenuNav); loading and errors only need a way out.
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const onExitRef = useRef(onExit);
@@ -308,46 +272,8 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
       return;
     }
     if (!e.pressed || e.repeat) return;
-    // Results screen: ▲▼ walks CONTINUE / RETRY / WATCH REPLAY (versus is
-    // CONTINUE-only; WATCH REPLAY only after a real, non-replay solo play).
-    if (phaseRef.current === 'done' && (e.role === 'up' || e.role === 'down')) {
-      e.nativeEvent?.preventDefault();
-      if (versusRef.current) {
-        setDoneSel(0);
-        return;
-      }
-      const maxSel = result && !result.isReplay ? 2 : 1;
-      setDoneSel((prev) => {
-        const next = e.role === 'up' ? prev - 1 : prev + 1;
-        return Math.max(0, Math.min(maxSel, next));
-      });
-      return;
-    }
-    if (e.role === 'confirm') {
-      // While the standings are still revealing, the first confirm SKIPS the
-      // show (before the focused CONTINUE can swallow the press). The ref
-      // flips HERE, synchronously — the React round-trip through the
-      // standings component is async, and a quick second press must read
-      // "already skipped" and mean CONTINUE, never a second eaten skip.
-      if (phaseRef.current === 'done' && versusRef.current && !standingsRevealedRef.current) {
-        standingsRevealedRef.current = true;
-        e.nativeEvent?.preventDefault();
-        setSkipSignal((s) => s + 1);
-        return;
-      }
-      // A focused button already activates on the native Enter keydown — skip
-      // ONLY for real Enter presses, or a confirm bound to any other key
-      // (Slash, a pad-adapter key) is silently dead on the results screen.
-      if (
-        e.device === 'keyboard' &&
-        document.activeElement?.tagName === 'BUTTON' &&
-        (e.nativeEvent?.code === 'Enter' || e.nativeEvent?.code === 'NumpadEnter')
-      )
-        return;
-      e.nativeEvent?.preventDefault();
-      const sel = doneSelRef.current;
-      (sel === 2 ? watchReplayRef : sel === 1 ? retryRef : ctaRef).current?.click();
-    } else if (e.role === 'back') {
+    if (phaseRef.current === 'done') return;
+    if (e.role === 'back' || (e.role === 'confirm' && phaseRef.current === 'error')) {
       e.nativeEvent?.preventDefault();
       onExitRef.current();
     }
@@ -387,24 +313,6 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
     }
   }, [phase]);
 
-  // Ready/done overlays: focus the primary button so Enter/confirm activate it.
-  // Entering results resets the selection to CONTINUE and re-arms the
-  // standings reveal (a race's first confirm skips the show, not the screen).
-  useEffect(() => {
-    if (phase !== 'playing') ctaRef.current?.focus();
-    if (phase === 'done') {
-      setDoneSel(0);
-      standingsRevealedRef.current = !versusRef.current;
-    }
-  }, [phase]);
-
-  // On the results screen, keep DOM focus on the ▲▼-selected button so a
-  // keyboard Enter and a pad confirm both activate the same one.
-  useEffect(() => {
-    if (phase === 'done')
-      (doneSel === 2 ? watchReplayRef : doneSel === 1 ? retryRef : ctaRef).current?.focus();
-  }, [phase, doneSel]);
-
   const start = async (replayEvents?: ReplayEvent[]) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -421,6 +329,8 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
     if (!replaying && !playCountedRef.current) {
       playCountedRef.current = true;
       addSongPlay(songKey(req.song.displayFullTitle, req.song.artist));
+      // Counted per copy too, for when another song shares the name.
+      if (req.entry) addSongPlay(copyKeyOf(req.entry));
     }
 
     const session = new GameSession(req.song, req.chart, canvas, {
@@ -491,7 +401,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
     session.rivalSources = rivalSrcs;
     setLoopNum(1);
     session.onLoop = setLoopNum;
-    setLoadStage({ stage: 'PREPARING', frac: 0.05 });
+    setLoadStage({ stage: 'Getting ready', frac: 0.05 });
     session.onLoadStage = (stage, frac) => {
       if (sessionRef.current === session || sessionRef.current === null) {
         setLoadStage({ stage, frac });
@@ -523,7 +433,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
       }
       bankSteps(session);
       playCountedRef.current = false; // a RETRY from here is a new play
-      // Keep this run's log so WATCH REPLAY re-runs it without a storage trip.
+      // Keep this run's log so "Watch replay" re-runs it without a storage trip.
       lastReplayRef.current = [...session.inputLog];
       // Practice runs never reach here (they loop until exit), but make sure a
       // section-only score can never land in the real records. Rate-modded
@@ -718,22 +628,13 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
   };
 
   return (
-    <div
-      ref={wrapRef}
-      className="fixed inset-0 overflow-hidden bg-[#050506] font-grotesk [font-variant-numeric:tabular-nums]"
-    >
+    <div ref={wrapRef} className="fixed inset-0 overflow-hidden bg-void font-display text-ink">
       {/* One canvas, one render: in versus the field draws BOTH players'
           views side by side over a single shared background. */}
       <canvas ref={canvasRef} className="relative z-[1] block h-full w-full" />
 
-      {/* Solo ARCADE: the DOM HUD owns the chrome around the untouched field —
-          score, timing, chart timeline, bottom strip (song info, progress,
-          fullscreen, the signposted SELECT · HOLD TO QUIT, FPS). The old
-          bottom-left ⛶ / ← SONGS cluster is gone: it was drawn on top of the
-          score panel and was a mouse-only instant exit pad players couldn't
-          see. The ITG skin keeps Simply Love's own GPU side panel (its
-          hudUnderlay draws life/percent/density) — the DOM HUD would draw on
-          top of it, so it stays off for that skin. */}
+      {/* Solo with the DDR skin gets the full HUD. Simply Love draws its own side
+          panel, and in versus the rival's field is where the column would go. */}
       {phase === 'playing' && !req.versus && settings.noteSkin === 'arcade' && (
         <PlayHud
           song={req.song}
@@ -746,123 +647,80 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
           musicRate={effRate}
           // Rate-modded runs aren't comparable to the stored 1.0× best — no delta.
           pbPercent={effRate === 1 ? pbPercent : null}
-          practiceNote={
+          note={
             sessionRef.current?.isReplay
-              ? '▶ REPLAY'
+              ? 'Replay'
               : req.practice
-                ? `PRACTICE · M${Math.floor(req.practice.startBeat / 4) + 1}–M${Math.max(1, Math.floor(req.practice.endBeat / 4))} · LOOP ${loopNum}`
+                ? `Practicing measures ${Math.floor(req.practice.startBeat / 4) + 1} to ${Math.max(1, Math.floor(req.practice.endBeat / 4))}, loop ${loopNum}`
                 : null
           }
-          fps={hudFps}
+          fps={fps}
+          viewport={viewport}
           onFullscreen={toggleFullscreen}
         />
       )}
 
-      {/* Versus (no HUD column — 2P's field lives there) and the ITG skin
-          (Simply Love draws its own panel) keep minimal chrome: fullscreen,
-          FPS, and the hold-to-quit signpost the DOM strip normally carries. */}
       {phase === 'playing' && (req.versus || settings.noteSkin !== 'arcade') && (
-        <>
-          <div className="absolute bottom-4 left-4 z-[3] flex items-center gap-3">
-            <button onClick={toggleFullscreen} title="Fullscreen" className={CTL_BTN}>
-              ⛶
-            </button>
-            <span className="flex items-center gap-2 font-display text-[12px] tracking-[0.14em] text-[#ececec]/45">
-              <span className="inline-flex h-[20px] min-w-[26px] items-center justify-center border border-white/[0.14] px-1.5 text-[11px] text-[#ececec]">
-                SELECT
-              </span>
-              HOLD TO QUIT
-            </span>
-          </div>
-          <FpsMeter />
-        </>
+        <div className="absolute bottom-3 left-3 z-[3] flex items-center gap-5 bg-base/85 py-2 pr-4 pl-2 text-[17px]">
+          <Button className="h-[36px]! text-[16px]!" onClick={toggleFullscreen}>
+            Fullscreen
+          </Button>
+          <QuitHint />
+          <span className="text-muted">{fps} fps</span>
+        </div>
       )}
 
       {phase === 'playing' && quitting && (
-        <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/35">
-          <div className="flex flex-col items-center gap-3 border border-white/15 bg-black/75 px-9 py-6">
-            <div className="text-[13px] font-bold tracking-[0.3em] text-[#ececec]/85">
-              HOLD TO QUIT
-            </div>
-            <div className="h-[7px] w-[240px] overflow-hidden rounded-full bg-white/[0.12]">
+        <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-void/50">
+          <div className="w-[420px] bg-panel p-8 text-center">
+            <div className="heavy text-[34px]">Keep holding to quit</div>
+            <div className="mt-4 h-[12px] bg-raised">
               <div
-                className="h-full w-full origin-left rounded-full"
-                style={{
-                  backgroundColor: AC,
-                  animation: `quitFill ${QUIT_HOLD_MS}ms linear forwards`,
-                }}
+                className="h-full origin-left bg-accent"
+                style={{ animation: `quitFill ${QUIT_HOLD_MS}ms linear forwards` }}
               />
-            </div>
-            <div className="text-[11px] tracking-[0.2em] text-[#ececec]/40">
-              RELEASE TO KEEP PLAYING
             </div>
           </div>
         </div>
       )}
 
-      {/* The pre-song wait (design 6c): brief the player — chart shape, target,
-          mods — instead of blinking LOADING at them. */}
       {phase === 'ready' && (
         <LoadingSplash
           song={req.song}
           chart={req.chart}
-          pack={req.entry?.pack}
           settings={settings}
-          effRate={effRate}
-          stage={loadStage.stage}
-          frac={loadStage.frac}
-          statusOverride={req.versus && vsWaiting ? 'SYNCING WITH THE ROOM…' : null}
+          rate={effRate}
+          status={vsWaiting ? 'Waiting for the other players' : loadStage.stage}
+          progress={loadStage.frac}
         />
       )}
 
       {phase === 'error' && (
-        <div
-          className="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-3 p-6 text-center text-[#ececec] backdrop-blur-[2px]"
-          style={{ background: 'rgba(5,6,8,.82)' }}
-        >
-          <div className="text-[19px] font-bold tracking-[0.22em]">RENDERING FAILED</div>
-          <div className="mt-2 max-w-[440px] text-[15px] leading-relaxed text-[#ececec]/70">
-            The note field needs WebGPU and couldn&apos;t start (or the GPU device was lost
-            mid-song). Try a recent Chrome or Edge with hardware acceleration enabled, then come
-            back in.
-          </div>
-          <button
-            onClick={onExit}
-            className="mt-4 border px-4 py-1.5 text-[14px] tracking-[0.18em]"
-            style={{ borderColor: AC, background: AC + '1a' }}
-          >
-            ← SONGS
-          </button>
+        <div className="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-5 bg-base p-6 text-center">
+          <div className="heavy text-[42px]">Rendering failed</div>
+          <p className="max-w-[560px] text-[21px] text-muted">
+            The arrows need WebGPU, and it couldn&apos;t start or stopped mid-song. Try a recent
+            Chrome or Edge with hardware acceleration turned on.
+          </p>
+          <Button primary onClick={onExit}>
+            Back to songs
+          </Button>
         </div>
       )}
 
-      {/* Results (design 5a "SCORECARD"): verdict · breakdown · progress. */}
       {phase === 'done' && result && (
         <Results
           song={req.song}
           chart={req.chart}
           result={result}
           pbPercent={pbPercent}
-          effRate={effRate}
-          isVersus={!!req.versus}
+          rate={effRate}
           isPractice={req.practice != null}
-          doneSel={doneSel}
-          ctaRef={ctaRef}
-          retryRef={retryRef}
-          watchReplayRef={watchReplayRef}
+          room={req.versus?.room ?? null}
           onContinue={onExit}
           onRetry={() => void start()}
-          onWatchReplay={(events) => void start(events)}
-          lastReplay={lastReplayRef.current}
-        >
-          {req.versus && (
-            <RoomStandings
-              versus={req.versus}
-              skipSignal={skipSignal}
-              onRevealed={(done) => (standingsRevealedRef.current = done)}
-            />
-          )}
-        </Results>
+          onWatchReplay={() => void start(lastReplayRef.current)}
+        />
       )}
     </div>
   );

@@ -51,6 +51,16 @@ describe('libraryStore', () => {
     expect(libraryState().loading).toBeNull();
   });
 
+  it('gives same-named songs their own uid, and a re-drop replaces instead of adding', async () => {
+    const mine = () => libraryState().entries.filter((e) => e.song.title.startsWith('Twin'));
+    const drop = (title: string) => addFiles([fileAt('Dup Pack/Twin/song.ssc', ssc(title))]);
+    await drop('Twin');
+    await drop('Twin (remake)'); // another song in an identically named folder
+    expect(new Set(mine().map((e) => e.uid)).size).toBe(2);
+    await drop('Twin');
+    expect(mine()).toHaveLength(2);
+  });
+
   it("replaces a source's entries on re-add and revokes the dropped banner URLs", async () => {
     const withBanner = (song: string) => [
       fileAt(`T2 Pack/${song}/song.ssc`, ssc(song, 'banner.png')),

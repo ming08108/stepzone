@@ -109,6 +109,10 @@ export async function filesFromDataTransfer(dt: DataTransfer): Promise<File[]> {
 // --- Library loading --------------------------------------------------------
 
 export interface LibraryEntry {
+  /** Library-unique identity, assigned when the entry joins the library (see
+   *  libraryStore). Titles collide constantly across packs, so nothing may key
+   *  on them — read it through entryUid(). */
+  uid?: string;
   song: Song;
   files: File[];
   sourceName: string;
@@ -125,6 +129,21 @@ export interface LibraryEntry {
   levels?: Array<number | null>;
   /** Song folder path for on-demand loading from its source (catalog entries). */
   lazyDir?: string;
+}
+
+/** The song folder (webkitRelativePath dir) an entry's files live in. */
+export function entryDir(e: LibraryEntry): string {
+  const p = e.files?.[0]?.webkitRelativePath ?? '';
+  return p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+}
+
+/**
+ * Where an entry lives: its source plus its song folder (a folder holds exactly
+ * one song). Stable across catalog rows, lazy loads and rescans, so a selection
+ * held by uid survives all three.
+ */
+export function entryUid(e: LibraryEntry): string {
+  return e.uid ?? `${e.sourceId ?? ''}|${e.lazyDir || entryDir(e) || e.sourceName}`;
 }
 
 /**

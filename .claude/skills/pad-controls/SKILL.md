@@ -28,9 +28,18 @@ Gamepad button defaults (`DEFAULT_GAMEPAD_BUTTONS` in `src/input/gamepad.ts`,
 standard mapping): left `[0,14]`, down `[3,13]`, up `[2,12]`, right `[1,15]`,
 confirm/Start `[10,9]`, back/Select `[11,8]`.
 
-Menu screens don't listen to the bus directly — `useGamepadKeys`
-(`src/ui/useGamepadKeys.ts`) bridges each gamepad role to a synthetic keydown so
-the existing keyboard handlers drive everything with no duplication:
+Menus read the bus in one of two ways, both with hold-to-repeat for pads
+(`src/input/menuControls.ts`: directions repeat, Start and Select never do):
+
+- **`useMenuNav`** — screens made of ordinary buttons (settings, results,
+  dialogs). Directions move focus to the nearest control that way, Start clicks
+  it, Select calls `onBack`. A `role="dialog"` traps focus; `data-nav-start`
+  marks where focus begins. Prefer this for anything new.
+- **`useGamepadKeys`** — screens with their own cursor (song select, play
+  options, the party bar). It turns each pad role into a synthetic keydown, and
+  the screen's keydown handler resolves it with `menuRole(e)`. Such handlers must
+  ignore `e.defaultPrevented` (a dialog above already took the key) and, for
+  one-shot actions, `e.repeat`.
 
 | role               | key                     |
 | ------------------ | ----------------------- |
@@ -49,19 +58,15 @@ Six inputs is tight. A screen typically spends the 4 arrows on navigation
 Select** for actions. So:
 
 - **`confirm` (Start) = the primary forward action** — open / select / play.
-- **`back` (Select) = go up a level OR open the menu** — pick one per screen and
-  make it consistent. It's the single overloaded button, so when a screen needs
-  _both_ "up a level" and "options", fold them together: **Select opens a menu,
-  and the menu's first (pre-highlighted) row is the back/up action.** Then
-  Select→Start steps back, and every other option is one nudge away. (This is how
-  the song list's SELECT menu leads with `BACK ‹ PACKS`; see `SongSelect.tsx`,
-  `overlayRows` / `activateRow`.)
-- **Don't strand actions on a screen with no free button.** If a screen's 4
-  arrows and Start/Select are all spoken for, the extra action belongs in the
-  Select menu, not on a 7th binding that doesn't exist.
-- **The root screen has no "up".** At a top-level screen (e.g. the pack grid)
-  `back` has nowhere to go — either open the menu or leave it inert; never a
-  dead-end that looks like it should do something.
+- **`back` (Select) = go up a level.** The song list is the root, so there
+  Select opens the sidebar instead (packs, favorites, sort, level range, letter
+  jump, random, multiplayer, settings) and pressing it again returns to the list.
+  The sidebar opens on the active collection: packs are below, options above.
+- **Don't strand actions on a screen with no free button.** If the arrows and
+  Start/Select are spoken for, the action becomes a row in the sidebar (or in the
+  options list), not a 7th binding that doesn't exist.
+- **Say what the buttons do.** Every screen ends in a `KeyLegend`; its four slots
+  keep their places and fade when a button does nothing.
 - **Returning from a sub-flow lands where you left** (persist selection), so the
   pad user isn't re-navigating from the top after every song.
 
@@ -73,10 +78,9 @@ player options, starting, and quitting a song (hold-to-quit on `back`).
 
 A few power-user conveniences are legitimately mouse/keyboard-only because a pad
 can't express them and a player never needs them mid-session: **typing** in the
-search box, **folder/source management** (adding song folders), and the gear
-Options. Keep those reachable by mouse, but never put anything _core_ behind
-them — e.g. the pack grid keeps SEARCH as a mouse affordance but does its actual
-filtering-free navigation entirely on the pad.
+search box, and **adding a song folder** (browsers only open the picker for a
+real click or key press). Never put anything _core_ behind them: letter jump and
+the level range do on a pad what search does on a keyboard.
 
 ## Verify pad-only
 

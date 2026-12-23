@@ -1,90 +1,68 @@
 /**
- * The screen's one key legend — a fixed five-slot footer.
- *
- * The old hint bar re-worded, re-ordered and dropped entries between the pack
- * grid, the song list, the SELECT overlay and room-guest mode, so the same
- * physical button appeared to mean four different things. The slots here are
- * always present, always in this order, always keycap-styled; only the ACTION
- * label changes with context, and an inapplicable slot dims rather than
- * disappearing — the map never moves under you.
+ * What the pad's buttons do right now. The slots never move or reorder — only
+ * the words change — and a button with nothing to do fades rather than
+ * disappearing, so your feet learn one map.
  */
+import { Arrow } from './kit';
 
-const SLOT_ORDER = ['updown', 'leftright', 'select', 'start', 'fav'] as const;
-export type LegendSlot = (typeof SLOT_ORDER)[number];
+const SLOTS = ['updown', 'leftright', 'start', 'select'] as const;
+type Slot = (typeof SLOTS)[number];
 
-const KEYCAP: Record<LegendSlot, string> = {
-  updown: '▲▼',
-  leftright: '◀▶',
-  select: 'SELECT',
-  start: 'START',
-  fav: 'F',
-};
-
-const DEFAULTS: Record<LegendSlot, string> = {
-  updown: 'SONG',
-  leftright: 'DIFFICULTY',
-  select: 'LIBRARY',
-  start: 'PLAY',
-  fav: 'FAVORITE',
-};
-
-/** `null` dims a slot (still shown, still in place); omitted uses the default.
- *  `{ label, off: true }` dims it with a screen-appropriate label — for screens
- *  where the song-select defaults would be nonsense (e.g. CALIBRATE). */
-export type LegendActions = Partial<
-  Record<LegendSlot, string | null | { label: string; off: true }>
->;
-
-/** Screen-specific keyboard-only hints appended AFTER the five fixed slots. */
+/** `null` (or omitted) means the button does nothing here. */
+export type LegendActions = Partial<Record<Slot, string | null>>;
+/** Keyboard-only shortcuts, listed after the pad buttons. */
 export type LegendExtra = { key: string; act: string };
+
+const CAP: Record<Slot, React.ReactNode> = {
+  updown: (
+    <>
+      <Arrow dir="up" />
+      <Arrow dir="down" />
+    </>
+  ),
+  leftright: (
+    <>
+      <Arrow dir="left" />
+      <Arrow dir="right" />
+    </>
+  ),
+  start: 'START',
+  select: 'SELECT',
+};
+
+function Key({ cap, act, off = false }: { cap: React.ReactNode; act?: string; off?: boolean }) {
+  return (
+    <span className={`flex items-center gap-3 whitespace-nowrap ${off ? 'opacity-30' : ''}`}>
+      <span className="flex h-[30px] items-center gap-1 rounded-[5px] bg-ink px-[9px] text-[15px] font-bold text-void">
+        {cap}
+      </span>
+      {act && <span className="text-[19px] font-semibold">{act}</span>}
+    </span>
+  );
+}
 
 export function KeyLegend({
   actions,
   note,
   extras,
 }: {
-  actions?: LegendActions;
+  actions: LegendActions;
+  /** One line of news on the right, e.g. what the room's host is doing. */
   note?: string;
   extras?: LegendExtra[];
 }) {
   return (
-    <div className="flex h-[46px] flex-none items-center border-t border-white/[0.09] bg-[#0e0f12] px-[22px] font-display text-[12px] tracking-[0.12em]">
-      {SLOT_ORDER.map((slot) => {
-        const raw = actions?.[slot];
-        const off = raw === null || (typeof raw === 'object' && raw !== null && raw.off);
-        const label =
-          raw === null || raw === undefined
-            ? DEFAULTS[slot]
-            : typeof raw === 'string'
-              ? raw
-              : raw.label;
-        return (
-          <span
-            key={slot}
-            className="flex items-center gap-[9px] pr-[26px]"
-            style={{ opacity: off ? 0.28 : 1 }}
-          >
-            <span className="inline-flex h-[22px] min-w-[26px] items-center justify-center border border-white/[0.18] px-[6px] text-[11px] text-[#ececec]">
-              {KEYCAP[slot]}
-            </span>
-            <span className="text-[#ececec]/55">{label}</span>
-          </span>
-        );
-      })}
-      {extras?.map((x) => (
-        <span key={x.key} className="flex items-center gap-[9px] pr-[26px]">
-          <span className="inline-flex h-[22px] min-w-[26px] items-center justify-center border border-white/[0.18] px-[6px] text-[11px] text-[#ececec]">
-            {x.key}
-          </span>
-          <span className="text-[#ececec]/55">{x.act}</span>
-        </span>
+    <div className="flex h-[58px] flex-none items-center gap-9 bg-panel px-8">
+      {SLOTS.map((slot) => (
+        <Key key={slot} cap={CAP[slot]} act={actions[slot] ?? undefined} off={!actions[slot]} />
       ))}
       <span className="flex-1" />
-      {note && (
-        <span className="text-accent" style={{ animation: 'blinkStart 1.4s infinite' }}>
-          {note}
+      {note && <span className="truncate text-[19px] font-semibold text-warn">{note}</span>}
+      {extras?.map((x) => (
+        <span key={x.key} className="text-muted">
+          <Key cap={x.key} act={x.act} />
         </span>
-      )}
+      ))}
     </div>
   );
 }

@@ -285,3 +285,21 @@ describe('Judge: note selection ties and jacks', () => {
     expect(j.percentDancePoints).toBe(0); // back to self-scoring
   });
 });
+
+describe('soFar', () => {
+  it('scores only what has been judged, and ends on the final score', () => {
+    const j = judgeOf([
+      [1, 0],
+      [2, 1],
+      [3, 2],
+      [4, 3],
+    ]);
+    expect(j.soFar).toBeNull();
+    j.step(0, 1, false);
+    expect(j.percentDancePoints).toBeCloseTo(0.25);
+    expect(j.soFar?.percent).toBe(1);
+    j.update(10); // the rest go by
+    expect(j.soFar?.percent).toBeCloseTo(j.percentDancePoints);
+    expect(j.soFar?.grade).toBe(j.grade);
+  });
+});

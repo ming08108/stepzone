@@ -4,7 +4,6 @@ import {
   loadScores,
   mergeBest,
   recordPlay,
-  totalStats,
   type ChartScore,
   type RecordInput,
 } from '../src/app/scores';
@@ -177,7 +176,7 @@ describe('recordPlay (persistence round-trip)', () => {
     const reloaded = loadScores();
     expect(reloaded[key]?.percent).toBe(0.8);
     expect(reloaded[key]?.plays).toBe(2);
-    expect(totalStats()).toEqual({ plays: 2, charts: 1 });
+    expect(Object.keys(reloaded)).toHaveLength(1);
   });
 
   it('keys by chart content: a retitled song keeps its record, labels refresh', () => {
@@ -212,7 +211,7 @@ describe('recordPlay (persistence round-trip)', () => {
     const song = mkSong();
     recordPlay(song, mkChart('1000\n0100'), play());
     recordPlay(song, mkChart('0010\n0001'), play());
-    expect(totalStats()).toEqual({ plays: 2, charts: 2 });
+    expect(Object.values(loadScores()).map((s) => s.plays)).toEqual([1, 1]);
   });
 
   it('still returns a merged result when localStorage is unavailable', () => {

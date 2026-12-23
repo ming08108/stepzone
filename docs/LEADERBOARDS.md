@@ -67,18 +67,16 @@ protocol.ts, a fine-sim horizon cap in replayVerify.ts).
 
 ## Player name
 
-Options → ONLINE → PLAYER NAME (src/ui/Options.tsx), backed by
+Settings → Profile → Name (src/ui/Options.tsx), backed by
 `setPlayerName`. Renames propagate to all your rows on the next accepted
 submission.
 
-## RANKS side panel
+## Ranks on song select
 
-The board for the highlighted chart renders beside the song list
-(src/ui/LeaderboardSide.tsx): top rows with rank, name (yours highlighted),
-percent and grade. Purely informational
-(no focus, no input — pad-only untouched); collapses when offline and hides
-on narrow viewports. It shares one debounced/cached fetch with the header's
-WORLD readout (src/ui/useLeaderboard.ts).
+The panel beside the song list (src/ui/SongInspector.tsx) shows the world best
+for the highlighted chart and the top rows with rank, name (yours highlighted)
+and percent. Purely informational: no focus, no input. It disappears when
+offline. One debounced, cached fetch feeds it (src/ui/useLeaderboard.ts).
 
 ## Dev & tests
 
@@ -87,7 +85,7 @@ WORLD readout (src/ui/useLeaderboard.ts).
   so the whole feature works locally and in e2e with no Vercel/Neon setup.
 - Unit: tests/netProtocol.test.ts, tests/scoresApi.test.ts,
   tests/leaderboardQueue.test.ts. E2E: e2e/leaderboard.e2e.mjs (real Chrome:
-  seeds the board through POST, asserts the WORLD line and the RANKS panel on
+  seeds the board through POST, asserts the world best and the ranks on
   the pad key proxy).
 
 ## Not yet built

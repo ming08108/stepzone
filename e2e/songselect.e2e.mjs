@@ -4,9 +4,11 @@
  * Starts its own Vite dev server on a spare port and always tears it down.
  *
  * What it pins that unit tests cannot:
- * - the full user flow: boot → song list → PLAY MODS → gameplay (audible clock
+ * - the full user flow: boot → song list → Play options → gameplay (audible clock
  *   advancing) → hold-to-quit → back to the list;
  * - the library store surviving screen unmounts (gameplay round-trips);
+ * - same-named songs: every copy gets its own row, and scrolling leaves no
+ *   ghost rows drawn over each other;
  * - blob-URL hygiene end to end: URL.createObjectURL/revokeObjectURL are
  *   wrapped in-page, a pack is loaded through the real drop path (banners +
  *   pack art actually minted), re-dropped (stale pack art must be revoked and
@@ -96,7 +98,7 @@ async function dropPack(page) {
   );
 }
 
-/** The rail's pack-row art for a pack name. The redesigned rail paints art as
+/** The rail's pack-row art for a pack name. The sidebar paints art as
  *  a CSS background-image (no <img>), so read the computed style. */
 const packRailArt = (page, pack) =>
   page.evaluate((name) => {
@@ -160,10 +162,8 @@ const waitChanged = (page, prev, timeout = 20_000) =>
 async function backToSongSelect(page) {
   for (let i = 0; i < 12; i++) {
     const txt = await bodyText(page);
-    if (txt.includes('ALL SONGS') || txt.includes('LIBRARY')) return true;
-    await page.keyboard.press(
-      /WHERE THE POINTS WENT|RESULTS|GRADE|CLEARED|FAILED/i.test(txt) ? 'Enter' : 'Escape',
-    );
+    if (txt.includes('All songs')) return true;
+    await page.keyboard.press(/Where the points went/.test(txt) ? 'Enter' : 'Escape');
     // Wait for the screen to react (text change) rather than a fixed delay.
     await waitChanged(page, txt, 8_000);
   }
@@ -222,7 +222,7 @@ try {
 
   // 1. Boot: the 3-pane song select with the starter library.
   await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-  await page.waitForFunction(() => document.body.innerText.includes('ALL SONGS'), null, {
+  await page.waitForFunction(() => document.body.innerText.includes('All songs'), null, {
     timeout: 30_000,
   });
   const boot = await bodyText(page);
@@ -240,11 +240,11 @@ try {
 
   // 2. Full gameplay round trip on a starter song (audible clock must run).
   if (hasGpu) {
-    await page.keyboard.press('Enter'); // highlighted song → PLAY MODS
-    await page.waitForFunction(() => /SCROLL SPEED/i.test(document.body.innerText), null, {
+    await page.keyboard.press('Enter'); // highlighted song → Play options
+    await page.waitForFunction(() => /Scroll speed/.test(document.body.innerText), null, {
       timeout: 30_000,
     });
-    step('reaches PLAY MODS', true);
+    step('reaches Play options', true);
     await page.keyboard.press('Enter'); // START
     await page.waitForFunction(() => !!window.__nfSession, null, { timeout: 30_000 });
     // Dev StrictMode can re-create the session shortly after mount; assert the
@@ -268,7 +268,7 @@ try {
     await page.keyboard.up('Escape');
     step('hold-to-quit returns to song select', await backToSongSelect(page));
     const backTxt = await bodyText(page);
-    step('library survives the gameplay round trip', /Stepzone Starter|ALL SONGS/.test(backTxt));
+    step('library survives the gameplay round trip', /Stepzone Starter/.test(backTxt));
   } else {
     skip('gameplay round trip on a starter song', 'no WebGPU adapter in this environment');
   }
@@ -296,13 +296,14 @@ try {
 
   // 5. Play a dropped song end to end (real parse → charts → audio → clock).
   if (hasGpu) {
-    await page.keyboard.press('Escape'); // list pane → collection rail
-    await page.keyboard.press('ArrowDown'); // All songs → E2E Pack (first pack)
+    await page.keyboard.press('Escape'); // song list → sidebar
+    // All songs → Favorites → Not cleared → Never played → E2E Pack (first pack)
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter'); // show the pack's songs (back to list)
     await waitText(page, 'Alpha Song');
     await page.keyboard.press('ArrowRight'); // the E2E charts are HARD-only; move the diff cursor
-    await page.keyboard.press('Enter'); // Alpha Song → PLAY MODS
-    await page.waitForFunction(() => /SCROLL SPEED/i.test(document.body.innerText), null, {
+    await page.keyboard.press('Enter'); // Alpha Song → Play options
+    await page.waitForFunction(() => /Scroll speed/.test(document.body.innerText), null, {
       timeout: 30_000,
     });
     await page.keyboard.press('Enter'); // START
@@ -313,7 +314,45 @@ try {
     skip('gameplay on a dropped song', 'no WebGPU adapter in this environment');
   }
 
-  // 6. Hygiene: every revoked URL was minted; every blob URL still painted as
+  // 6. Same-named songs. Duplicate React keys used to leave stale rows behind
+  //    on every scroll, drawn on top of the live ones.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    for (let i = 0; i < 40; i++) {
+      const ssc =
+        `#TITLE:Twin;\n#ARTIST:E2E;\n#BPMS:0.000=${100 + i}.000;\n#NOTEDATA:;\n` +
+        `#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n#METER:5;\n#NOTES:\n1000\n0001\n;\n`;
+      const f = new File([ssc], 'song.ssc', { type: 'text/plain' });
+      Object.defineProperty(f, 'webkitRelativePath', { value: `Twin Pack/Twin ${i}/song.ssc` });
+      dt.items.add(f);
+    }
+    document
+      .querySelector('#root')
+      .firstElementChild.dispatchEvent(
+        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }),
+      );
+  });
+  await waitText(page, 'Twin Pack');
+  await page.locator('button', { hasText: 'Twin Pack' }).click();
+  await waitText(page, '40 songs');
+  await page.keyboard.press('Escape'); // sidebar → song list
+  const rows = () =>
+    page.$$eval('[data-song-row]', (els) => ({
+      tops: els.map((e) => Math.round(e.getBoundingClientRect().top)),
+      bpms: els.map((e) => /\b1[0-3]\d\b/.exec(e.innerText)?.[0]),
+    }));
+  for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown');
+  for (let i = 0; i < 15; i++) await page.keyboard.press('ArrowUp');
+  const seen = await rows();
+  step(
+    'same-named songs never overlap while scrolling',
+    seen.tops.length > 5 &&
+      new Set(seen.tops).size === seen.tops.length &&
+      new Set(seen.bpms).size === seen.bpms.length,
+    `${seen.tops.length} rows, ${new Set(seen.tops).size} positions`,
+  );
+
+  // 7. Hygiene: every revoked URL was minted; every blob URL still painted as
   //    art (CSS background-image) must still decode.
   const log = await page.evaluate(() => window.__urlLog);
   step(

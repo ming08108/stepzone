@@ -48,20 +48,20 @@ POST answer     ──────────────▶  (offer/answer  �
 ## Player flow
 
 **The room is global state** (`src/ui/roomStore.ts`) — it survives every
-screen change. Host from the MULTIPLAYER panel on song select (SELECT on the
-pack grid) or the MULTIPLAYER row on PLAYER OPTIONS; join from the same panel
+screen change. Host from **Multiplayer** on song select (SELECT, then
+up) or **Host a room** on Play options; join from the same panel
 by pressing the 6 arrows, or via the invite link. No song is needed to host
 or join.
 
 **The cycle**: the host browses and picks a song like any solo play; landing
-on PLAYER OPTIONS announces it to the room (title + every chart hash — songs
+on Play options announces it to the room (title + every chart hash — songs
 are identified by chart CONTENT hash, never by name, so same-name charts
 can't collide). Guests auto-follow: their copy resolves by ANY hash match,
 and **a guest who lacks the song gets it from the host, peer to peer** — the
 original simfile text, the audio bytes, and the background art (when it fits
 the 32 MB cap) stream over the already-open channel (`fileMeta` + chunked
 binary with backpressure, `net/versusTransfer.ts`) and land in their library
-through the normal drop path. Everyone lands on their own PLAYER OPTIONS,
+through the normal drop path. Everyone lands on their own Play options,
 **picks their own difficulty** (arcade style; picks relay live on the roster
 dock), and STARTs to ready up. When ALL present players are ready the song
 starts everywhere together. Music rate is room-locked per song (the host's
@@ -72,16 +72,15 @@ colored); a 1v1 race also renders **the rival's playfield beside yours in the
 same GpuNoteField render** (mirror judge fed by their note stream, one canvas,
 one shared background — src/render/gpu). Results land in **ranked standings
 with a last-place-first reveal animation — any START press skips it**.
-Quitting mid-song is a DNF, not a room end. CONTINUE returns everyone to the
-same room: the host picks the next song, guests' docks read "THE HOST IS
-PICKING A SONG…". A guest leaving just shrinks the roster; **the host leaving
+Quitting mid-song is a DNF, not a room end. Continue returns everyone to the
+same room: the host picks the next song while guests see what it's looking at. A guest leaving just shrinks the roster; **the host leaving
 closes the room** (star topology — there is nothing to relay through). Room
 plays still submit to the async leaderboard like any play.
 
 ## Limits & follow-ups
 
 - **NAT**: STUN only (Google's public server). Peers who are both behind
-  symmetric NAT/CGNAT can't hole-punch and get "COULD NOT CONNECT" — a TURN
+  symmetric NAT/CGNAT can't hole-punch and get "Couldn't connect" — a TURN
   relay is the known fix if this bites real users. P2P also means players'
   IPs are visible to each other.
 - **8 players max** (`MAX_PLAYERS`) — the host relays everything, so fan-out
@@ -91,7 +90,7 @@ plays still submit to the async leaderboard like any play.
   exist locally (opponent chart is null) — bars/standings still work.
 - Song transfer caps: simfile ≤ 2 MB of text, audio ≤ 64 MB, background ≤
   32 MB (oversized backgrounds are omitted, never fatal); hosts without
-  original files (synth starter entries) reply CANNOT SHARE. Transferred
+  original files (synth starter entries) reply that they can't share. Transferred
   songs live for the session only. Sharing is between players directly — the
   host should own what they share.
 - Signaling on prod requires `DATABASE_URL` (the same Neon database as the

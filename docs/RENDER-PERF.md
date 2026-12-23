@@ -5,7 +5,7 @@ for the Canvas 2D field, and the WebGPU note field that came out of it.
 
 ## The benchmark
 
-OPTIONS → DISPLAY → **Run render benchmark** (or open `/?bench=auto`; add
+Settings → Display → **Performance test** (or open `/?bench=auto`; add
 `&only=<id-substring>` to narrow the suite). ~60s, full-viewport, synthetic
 charts driven through the real parse → Judge → renderer path with an
 autoplayer, so combo pops, judgments, explosions and hold engagement all

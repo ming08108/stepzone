@@ -57,10 +57,6 @@ export function getNoteType(row: number): NoteType {
   return NoteType.N192ND;
 }
 
-export function beatToNoteType(beat: number): NoteType {
-  return getNoteType(beatToNoteRow(beat));
-}
-
 // --- Tap notes -------------------------------------------------------------
 
 /** The core kind of a note. Order matches ITGmania's TapNoteType. */

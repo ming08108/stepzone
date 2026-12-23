@@ -1,150 +1,103 @@
 /**
- * One row of the song list.
+ * One row of the song list. All five levels are on every row, in difficulty
+ * colours, with the armed one solid — so "what else has an 11?" is a glance
+ * down the column, not a trip through every song.
  *
- * Three changes from the old table row, all of them about "what is selected"
- * and "what should I play next":
- *
- *  1. The focus treatment is `focusStyle()` — identical to the rail and the
- *     filter chips — and the focused row is 8px taller, so the cursor is
- *     legible from across a room and from the corner of your eye on a pad.
- *  2. A clear-state glyph leads the row (✓ / ◔ / ○). With thousands of songs,
- *     "have I beaten this" is the question the eye asks first.
- *  3. Title and artist stack. Artist was a full column competing with the title
- *     for the same visual weight; stacking buys the level chip real estate and
- *     lets the level be big enough to read at a glance.
+ * Memoised, and handed the song rather than closures over it: moving the cursor
+ * re-renders the two rows that changed, not the whole window.
  */
-import {
-  CLEAR_COLOR,
-  CLEAR_GLYPH,
-  CLEAR_LABEL,
-  clearState,
-  FAV_CLR,
-  focusStyle,
-  type ClearState,
-} from './songSelectUi';
+import { memo } from 'react';
 import { DIFF_SLOT_COLORS } from './difficultyUi';
-import { gradeColor } from './hud/PlayHud';
+import { gradeColor } from './grades';
+import { PLATE } from './kit';
 import type { SongVM } from './songSelectModel';
+import { CLEAR_COLOR, CLEAR_LABEL, clearState } from './songSelectUi';
 
 export const ROW_H = 54;
-export const ROW_H_FOCUSED = 62;
 
-const GRID = 'grid-cols-[22px_1fr_74px_58px_62px]';
-
-export function SongListHeader({ diffName }: { diffName: string }) {
-  return (
-    <div
-      className={`grid h-[26px] flex-none ${GRID} items-center gap-[14px] border-b border-white/[0.06] px-[22px] font-display text-[10px] tracking-[0.2em] text-[#ececec]/35`}
-    >
-      <span />
-      <span>TITLE</span>
-      <span className="justify-self-end">BPM</span>
-      <span className="justify-self-end">YOU</span>
-      <span className="justify-self-end">{diffName}</span>
-    </div>
-  );
-}
-
-export function SongRow({
+export const SongRow = memo(function SongRow({
   vm,
-  diff,
-  focused,
-  paneFocused,
-  isFav,
-  onSelect,
+  top,
+  slot,
+  cursor,
+  fav,
+  onPick,
   onPlay,
-  onToggleFav,
 }: {
   vm: SongVM;
-  diff: number;
-  focused: boolean;
-  /** True when the list owns ▲▼. */
-  paneFocused: boolean;
-  isFav: boolean;
-  onSelect: () => void;
-  onPlay: () => void;
-  onToggleFav: () => void;
+  top: number;
+  /** The armed difficulty. */
+  slot: number;
+  /** 'on' while the list owns the pad, 'held' while the sidebar does. */
+  cursor: 'on' | 'held' | null;
+  fav: boolean;
+  onPick: (vm: SongVM) => void;
+  onPlay: (vm: SongVM) => void;
 }) {
-  const state: ClearState = clearState(vm, diff);
-  const best = vm.bests[diff];
-  const lv = vm.levels[diff];
-  const slotColor = DIFF_SLOT_COLORS[diff];
-  const big = focused && paneFocused;
-
+  const on = cursor === 'on';
+  const best = vm.bests[slot];
+  const state = clearState(vm, slot);
   return (
     <div
-      onClick={onSelect}
-      onDoubleClick={onPlay}
-      className={`grid ${GRID} flex-none cursor-pointer items-center gap-[14px] border-b border-white/[0.035] px-[22px] whitespace-nowrap`}
-      style={{ height: big ? ROW_H_FOCUSED : ROW_H, ...focusStyle(focused, paneFocused) }}
+      data-song={vm.uid}
+      onClick={() => onPick(vm)}
+      onDoubleClick={() => onPlay(vm)}
+      data-song-row
+      className={`absolute right-6 left-6 flex cursor-pointer items-center gap-4 pr-4 whitespace-nowrap ${
+        on ? PLATE : cursor ? 'bg-raised' : 'hover:bg-panel'
+      }`}
+      style={{ top, height: ROW_H - 4 }}
     >
       <span
-        className="text-[13px] leading-none"
-        style={{ color: CLEAR_COLOR[state] }}
         title={CLEAR_LABEL[state]}
-        aria-label={CLEAR_LABEL[state]}
-      >
-        {CLEAR_GLYPH[state]}
-      </span>
-
-      <span className="flex min-w-0 flex-col gap-px">
-        <span className="flex min-w-0 items-center gap-[7px]">
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFav();
-            }}
-            aria-label={isFav ? 'Unfavorite' : 'Favorite'}
-            className="flex-none text-[14px] leading-none"
-            style={{ color: isFav ? FAV_CLR : 'rgba(236,236,236,.22)' }}
-          >
-            {isFav ? '★' : '☆'}
-          </button>
-          <span
-            className="truncate"
-            style={{
-              fontSize: big ? 19 : 16,
-              fontWeight: focused ? 700 : 400,
-              color: focused ? '#fff' : 'rgba(236,236,236,.72)',
-            }}
-          >
-            {vm.title}
-          </span>
+        className="h-full w-[7px] flex-none"
+        style={{ background: on ? 'var(--color-void)' : CLEAR_COLOR[state] }}
+      />
+      <span className="flex min-w-0 flex-1 flex-col justify-center">
+        <span className={`truncate text-[22px] leading-[1.15] ${on ? 'heavy' : 'font-semibold'}`}>
+          {fav && <span className={on ? '' : 'text-warn'}>★ </span>}
+          {vm.title}
         </span>
         <span
-          className="truncate text-[12px]"
-          style={{ color: focused ? 'rgba(255,255,255,.6)' : 'rgba(236,236,236,.38)' }}
+          className={`truncate text-[16px] leading-[1.15] ${on ? 'font-semibold' : 'text-muted'}`}
         >
           {vm.artist}
+          {vm.twin && vm.pack && <span className={on ? '' : 'text-warn'}> from {vm.pack}</span>}
         </span>
       </span>
-
+      {best && (
+        <span
+          className="heavy text-[22px]"
+          style={{ color: on ? undefined : gradeColor(best.grade) }}
+        >
+          {best.grade}
+        </span>
+      )}
       <span
-        className="justify-self-end text-[14px] tabular-nums"
-        style={{ color: focused ? 'rgba(255,255,255,.75)' : 'rgba(236,236,236,.45)' }}
+        className={`w-[84px] flex-none text-right text-[17px] ${on ? 'font-semibold' : 'text-muted'}`}
       >
         {vm.bpm}
       </span>
-
-      <span
-        className="justify-self-end text-[14px] font-bold tabular-nums"
-        style={{ color: best ? gradeColor(best.grade) : 'rgba(236,236,236,.25)' }}
-      >
-        {best ? best.grade : '—'}
-      </span>
-
-      <span
-        className="justify-self-end min-w-[40px] px-2 text-center font-display font-bold tabular-nums"
-        style={{
-          fontSize: big ? 18 : 16,
-          paddingTop: big ? 4 : 3,
-          paddingBottom: big ? 4 : 3,
-          color: big ? '#0b0c0e' : slotColor,
-          background: big ? slotColor : `${slotColor}1a`,
-        }}
-      >
-        {lv == null ? '—' : lv}
+      <span className="flex flex-none gap-[3px]">
+        {vm.levels.map((level, i) => {
+          const armed = i === slot && level != null;
+          return (
+            <span
+              key={i}
+              className={`flex h-[34px] w-[36px] items-center justify-center text-[19px] font-bold ${armed ? 'heavy' : ''}`}
+              style={
+                armed
+                  ? on
+                    ? { background: 'var(--color-void)', color: DIFF_SLOT_COLORS[i] }
+                    : { background: DIFF_SLOT_COLORS[i], color: 'var(--color-void)' }
+                  : { color: on ? undefined : DIFF_SLOT_COLORS[i], opacity: on ? 0.75 : 0.8 }
+              }
+            >
+              {level}
+            </span>
+          );
+        })}
       </span>
     </div>
   );
-}
+});

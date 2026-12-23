@@ -1,70 +1,27 @@
 /**
- * One dance-pad direction arrow for the room-code UI: a filled triangle (the
- * app's ◀▶ arrow language) drawn as a rotated SVG so all four directions are
- * pixel-identical. Unicode arrows ←↓↑→ have different glyph metrics per font
- * (up/down render smaller than left/right), which looked lopsided — one shape
- * rotated by direction fixes it by construction. `dir` is the L/D/U/R room-code
- * letter; the arrow points that way and takes the surrounding text color.
+ * Room codes are six pad arrows. `dir` is the code letter (L/D/U/R); the
+ * accessible label and `data-arrow` carry it for screen readers and tests.
  */
+import { Arrow } from './kit';
 
-/** Rotation (deg) that makes the base up-arrow point in each direction. */
-const ROTATION: Record<string, number> = { U: 0, R: 90, D: 180, L: 270 };
-const LABEL: Record<string, string> = { L: 'left', D: 'down', U: 'up', R: 'right' };
+const DIR: Record<string, 'left' | 'down' | 'up' | 'right'> = {
+  L: 'left',
+  D: 'down',
+  U: 'up',
+  R: 'right',
+};
 
-export function PadArrow({
-  dir,
-  size = 22,
-  className,
-}: {
-  dir: string;
-  size?: number;
-  className?: string;
-}) {
+export function PadArrow({ dir, size = 22 }: { dir: string; size?: number }) {
   return (
-    <span
-      data-arrow={dir}
-      role="img"
-      aria-label={LABEL[dir] ?? dir}
-      className={className}
-      style={{
-        display: 'inline-flex',
-        width: size,
-        height: size,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 24 24"
-        fill="currentColor"
-        aria-hidden="true"
-        style={{ transform: `rotate(${ROTATION[dir] ?? 0}deg)`, display: 'block' }}
-      >
-        {/* Filled triangle, matching the app's ◀▶ steppers. */}
-        <path d="M12 4.5 L20 18.5 L4 18.5 Z" />
-      </svg>
+    <span data-arrow={dir} role="img" aria-label={DIR[dir]}>
+      <Arrow dir={DIR[dir] ?? 'up'} size={size} />
     </span>
   );
 }
 
-/** A room code rendered as a row of uniform arrows, with an accessible label. */
-export function CodeArrows({
-  code,
-  size = 22,
-  gap = 8,
-}: {
-  code: string;
-  size?: number;
-  gap?: number;
-}) {
+export function CodeArrows({ code, size, gap }: { code: string; size: number; gap: number }) {
   return (
-    <span
-      className="inline-flex items-center"
-      style={{ gap }}
-      aria-label={[...code].map((d) => LABEL[d] ?? d).join(' ')}
-    >
+    <span className="inline-flex items-center" style={{ gap }}>
       {[...code].map((d, i) => (
         <PadArrow key={i} dir={d} size={size} />
       ))}

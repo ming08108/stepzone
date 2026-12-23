@@ -240,6 +240,9 @@ maybe('parity vs ITGmania reference over real charts', () => {
         mismatches.push(`${tag}: maxCombo ${ours.maxCombo} vs ${ref.maxCombo}`);
       if (Math.abs(ours.percentDancePoints - ref.percentDancePoints) > 1e-9)
         mismatches.push(`${tag}: % ${ours.percentDancePoints} vs ${ref.percentDancePoints}`);
+      const soFar = ours.soFar?.percent ?? 0;
+      if (Math.abs(soFar - ours.percentDancePoints) > 1e-9)
+        mismatches.push(`${tag}: final % ${ours.percentDancePoints} but soFar ${soFar}`);
       if (Math.abs(ours.life - ref.life) > 1e-9)
         mismatches.push(`${tag}: life ${ours.life} vs ${ref.life}`);
     };

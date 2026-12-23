@@ -66,6 +66,7 @@ import { ShapeBatch } from './shapes';
 import { DdrA3GpuSkin } from './ddrA3Skin';
 import { SimplyLoveGpuSkin } from './simplyLoveSkin';
 import type { GpuSkin, SkinCtx } from './skin';
+import { loadFieldFonts } from './text';
 
 /** Renderer config subset the GPU field consumes. `noteSkin` picks the art
  *  (arcade DDR A3 vs ITG Simply Love); everything else is shared mechanics. */
@@ -249,16 +250,12 @@ export class GpuNoteField {
     };
     this.layout();
 
-    // Rebake text sprites once real web fonts arrive (same as SpriteStore).
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      document.fonts.ready
-        .then(() => {
-          this.atlas.clear();
-          this.glyphs.clear();
-          this.skin.clear();
-        })
-        .catch(() => undefined);
-    }
+    // Rebake text sprites once the real font arrives.
+    void loadFieldFonts().then(() => {
+      this.atlas.clear();
+      this.glyphs.clear();
+      this.skin.clear();
+    });
   }
 
   static async create(

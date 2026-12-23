@@ -22,7 +22,10 @@
  */
 import { starterEntries } from '../starter';
 import {
+  entryDir,
+  entryUid,
   filesFromDataTransfer,
+  findSimfile,
   loadLibraryFromFiles,
   pickPackImage,
   type LibraryEntry,
@@ -44,7 +47,7 @@ import {
   supportsFolderPicker,
   type SongSource,
 } from '../io/localFolder';
-import { bpmText, deriveLevels, entryDir, entryFromCatalog } from './songSelectModel';
+import { bpmText, deriveLevels, entryFromCatalog } from './songSelectModel';
 
 export interface LoadStatus {
   msg: string;
@@ -114,6 +117,45 @@ function commitEntries(entries: LibraryEntry[]): void {
     packArtUrls.delete(pack);
   }
   setState({ entries });
+}
+
+/**
+ * Give freshly loaded entries library-unique ids and drop the entries they
+ * supersede. Source-tagged entries are already unique by source + folder (and
+ * their source's old entries were filtered out by the caller). Session loads
+ * have only a relative path, which two different picks can share: the same
+ * song loaded again REPLACES its earlier copy instead of stacking a duplicate
+ * row, while a different song on the same path gets its own id.
+ */
+function adoptEntries(kept: LibraryEntry[], fresh: LibraryEntry[]): LibraryEntry[] {
+  const byUid = new Map(kept.map((e) => [entryUid(e), e]));
+  const superseded = new Set<LibraryEntry>();
+  const adopted = fresh.map((e) => {
+    const base = entryUid(e);
+    let uid = base;
+    for (let n = 2; ; n++) {
+      const old = byUid.get(uid);
+      if (!old) break;
+      if (!e.sourceId && sameSong(old, e)) {
+        superseded.add(old);
+        break;
+      }
+      uid = `${base}#${n}`;
+    }
+    const named = { ...e, uid };
+    byUid.set(uid, named);
+    return named;
+  });
+  return [...kept.filter((e) => !superseded.has(e)), ...adopted];
+}
+
+/** Same title, artist and simfile contents-by-size: a re-load, not a twin. */
+function sameSong(a: LibraryEntry, b: LibraryEntry): boolean {
+  return (
+    a.song.displayFullTitle === b.song.displayFullTitle &&
+    a.song.artist === b.song.artist &&
+    findSimfile(a.files)?.size === findSimfile(b.files)?.size
+  );
 }
 
 // --- Pack art -------------------------------------------------------------------
@@ -236,7 +278,8 @@ export async function ensureLoaded(entry: LibraryEntry): Promise<LibraryEntry> {
 
 // --- Loading songs into the library ----------------------------------------------
 
-const scanTick = (n: number): void => setState({ loading: { msg: `SCANNING FOLDER… ${n} FILES` } });
+const scanTick = (n: number): void =>
+  setState({ loading: { msg: `Scanning folder: ${n.toLocaleString()} files` } });
 
 /**
  * Parse a folder's files into entries. Entries from a remembered source are
@@ -251,10 +294,10 @@ export async function addFiles(
   persisted = false,
 ): Promise<number> {
   if (files.length === 0) return 0;
-  setState({ loading: { msg: 'LOADING SONGS…' } });
+  setState({ loading: { msg: 'Loading songs' } });
   try {
     const { entries: loaded, packImages } = await loadLibraryFromFiles(files, (done, total) =>
-      setState({ loading: { msg: `LOADING SONGS… ${done} / ${total}`, frac: done / total } }),
+      setState({ loading: { msg: `Loading songs: ${done} of ${total}`, frac: done / total } }),
     );
     stashPackImages(packImages);
     const tagged = sourceId ? loaded.map((e) => ({ ...e, sourceId })) : loaded;
@@ -276,10 +319,12 @@ export async function addFiles(
     const removed = srcState === 'removed';
     if (!removed && srcState !== 'disabled') {
       if (tagged.length) {
-        commitEntries([
-          ...state.entries.filter((e) => !sourceId || e.sourceId !== sourceId),
-          ...tagged,
-        ]);
+        commitEntries(
+          adoptEntries(
+            state.entries.filter((e) => !sourceId || e.sourceId !== sourceId),
+            tagged,
+          ),
+        );
       }
     } else {
       for (const e of tagged) if (e.bannerUrl) URL.revokeObjectURL(e.bannerUrl);
@@ -314,10 +359,12 @@ export async function loadSource(id: string, forceScan = false): Promise<void> {
   if (!forceScan) {
     const cached = await loadCatalog(id);
     if (cached && cached.length > 0) {
-      commitEntries([
-        ...state.entries.filter((e) => e.sourceId !== id),
-        ...cached.map((c) => entryFromCatalog(id, c)),
-      ]);
+      commitEntries(
+        adoptEntries(
+          state.entries.filter((e) => e.sourceId !== id),
+          cached.map((c) => entryFromCatalog(id, c)),
+        ),
+      );
       return;
     }
   }
@@ -432,7 +479,7 @@ export async function addFolderFromPicker(): Promise<boolean> {
  * DataTransfer is only readable then).
  */
 export async function addDropped(dt: DataTransfer): Promise<void> {
-  setState({ loading: { msg: 'READING DROPPED FOLDER…' } });
+  setState({ loading: { msg: 'Reading the dropped folder' } });
   try {
     const adopted = addSourceFromDrop(dt, scanTick);
     let count: number;

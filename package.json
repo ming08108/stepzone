@@ -25,7 +25,6 @@
   "dependencies": {
     "@ffmpeg/core": "^0.12.10",
     "@ffmpeg/ffmpeg": "^0.12.15",
-    "@fontsource/chakra-petch": "^5.2.7",
     "@fontsource/space-grotesk": "^5.2.10",
     "@neondatabase/serverless": "^1.1.0",
     "@pixiv/three-vrm": "^3.5.5",

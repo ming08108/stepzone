@@ -158,7 +158,9 @@ export function NoteFieldPreview({
       // panel shape.)
       const w = canvas.clientWidth || 300;
       const h = canvas.clientHeight || 400;
-      gpuField?.resize(w, h, dpr); // sets the backing store itself
+      // Menus are zoomed to fit the window, so a CSS pixel here is `zoom` real ones.
+      const zoom = (canvas as { currentCSSZoom?: number }).currentCSSZoom ?? 1;
+      gpuField?.resize(w * zoom, h * zoom, dpr); // sets the backing store itself
     };
 
     // Autoplay-hit one note: perfect press at its exact time, holds held to

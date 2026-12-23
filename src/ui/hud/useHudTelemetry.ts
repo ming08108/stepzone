@@ -7,7 +7,7 @@
  * is never blocked by layout. Nothing here mutates the session.
  *
  * Everything read is already computed by the engine — no new work per frame:
- *   judge.percentDancePoints / grade / combo / maxCombo / life / failed / tapCounts
+ *   judge.soFar / combo / maxCombo / life / failed / tapCounts
  *   session.offsets   (every judged tap's signed error, seconds)
  *   session.songNow   (audio-clock song position)
  */
@@ -22,8 +22,8 @@ export const HUD_HZ = 15;
 export const TIMING_WINDOW = 40;
 
 export interface HudTelemetry {
-  percent: number;
-  grade: string;
+  /** Over the notes judged so far; null before the first. */
+  score: { percent: number; grade: string } | null;
   combo: number;
   maxCombo: number;
   /** 0..1; 0 once failed. */
@@ -40,8 +40,7 @@ export interface HudTelemetry {
 }
 
 const EMPTY: HudTelemetry = {
-  percent: 0,
-  grade: 'D',
+  score: null,
   combo: 0,
   maxCombo: 0,
   life: 0.5,
@@ -73,8 +72,7 @@ export function useHudTelemetry(
         const meanMs =
           recentMs.length > 0 ? recentMs.reduce((a, b) => a + b, 0) / recentMs.length : null;
         setT({
-          percent: Math.max(0, Math.min(1, j.percentDancePoints)),
-          grade: j.grade,
+          score: j.soFar,
           combo: j.combo,
           maxCombo: j.maxCombo,
           life: j.failed ? 0 : Math.max(0, Math.min(1, j.life)),

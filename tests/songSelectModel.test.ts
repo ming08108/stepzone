@@ -5,12 +5,16 @@ import { songKey } from '../src/app/favorites';
 import type { ChartScore } from '../src/app/scores';
 import {
   bpmText,
+  buildBestsByMeter,
   buildBestsBySong,
   deriveLevels,
   entryDir,
   entryFromCatalog,
   filterSort,
-  initials,
+  isFavorite,
+  jumpSection,
+  sectionOf,
+  toggledFavorites,
   toSongVMs,
   virtualWindow,
   type SongVM,
@@ -38,7 +42,10 @@ async function loadOne(text: string): Promise<LibraryEntry> {
 function vm(p: Partial<SongVM> & { title: string }): SongVM {
   return {
     entry: {} as LibraryEntry,
+    uid: p.uid ?? p.title,
     key: p.key ?? p.title,
+    copyKey: p.copyKey ?? `${p.title}/${p.pack ?? ''}`,
+    twin: p.twin ?? false,
     title: p.title,
     artist: p.artist ?? '',
     pack: p.pack ?? '',
@@ -82,7 +89,7 @@ describe('deriveLevels', () => {
   });
 });
 
-describe('entryFromCatalog / entryDir / initials', () => {
+describe('entryFromCatalog / entryDir', () => {
   it('builds a file-less entry from a catalog row', () => {
     const e = entryFromCatalog('srcX', {
       dir: 'Cool Pack/My Song',
@@ -103,12 +110,6 @@ describe('entryFromCatalog / entryDir / initials', () => {
   it('derives the song folder from the first file path', async () => {
     const e = await loadOne(ssc('A', '0.000=120.000', 5));
     expect(entryDir(e)).toBe('Pack/Song');
-  });
-
-  it('takes up to two leading initials, uppercased', () => {
-    expect(initials('Butterfly')).toBe('B');
-    expect(initials('max 300')).toBe('M3');
-    expect(initials('a b c d')).toBe('AB');
   });
 });
 
@@ -168,8 +169,6 @@ describe('filterSort', () => {
     search: '',
     minLv: 1,
     maxLv: 20,
-    favOnly: false,
-    favs: new Set<string>(),
     sort: 'title' as const,
     diff: 2,
   };
@@ -197,13 +196,6 @@ describe('filterSort', () => {
     expect(filterSort(rows, { ...base, minLv: 10 }).map((s) => s.title)).toEqual(['Gamma']);
   });
 
-  it('shows only favorites when favOnly is set', () => {
-    const favs = new Set(['Alpha']);
-    expect(filterSort(rows, { ...base, favOnly: true, favs }).map((s) => s.title)).toEqual([
-      'Alpha',
-    ]);
-  });
-
   it('sorts by level at the selected difficulty', () => {
     const out = filterSort(rows, { ...base, sort: 'level', diff: 2 });
     expect(out.map((s) => s.levels[2])).toEqual([4, 9, 15]);
@@ -217,16 +209,12 @@ describe('virtualWindow', () => {
     expect(w.off).toBeLessThan(0);
     expect(w.first).toBeLessThan(50);
     expect(w.last).toBeGreaterThan(50);
-    expect(w.topFade).toBe(true);
-    expect(w.botFade).toBe(true);
   });
 
-  it('clamps at the top (no negative offset, no top fade)', () => {
+  it('clamps at the top (no negative offset)', () => {
     const w = virtualWindow(100, 440, 0, 44);
     expect(w.off).toBe(0);
     expect(w.first).toBe(0);
-    expect(w.topFade).toBe(false);
-    expect(w.botFade).toBe(true);
   });
 
   it('does not scroll when everything fits', () => {
@@ -234,7 +222,88 @@ describe('virtualWindow', () => {
     expect(w.off).toBe(0);
     expect(w.first).toBe(0);
     expect(w.last).toBe(3);
-    expect(w.topFade).toBe(false);
-    expect(w.botFade).toBe(false);
+  });
+});
+
+describe('songs with the same name', () => {
+  const copy = (pack: string, level: number, sourceId = 's') =>
+    entryFromCatalog(sourceId, {
+      dir: `${pack}/Twin`,
+      title: 'Twin',
+      artist: 'Band',
+      pack,
+      bpm: '140',
+      levels: [null, null, null, level, null],
+    });
+  const score = (meter: number, percent: number): ChartScore => ({
+    percent,
+    grade: 'A',
+    maxCombo: 0,
+    counts: {},
+    failed: false,
+    plays: 1,
+    updated: 0,
+    title: 'Twin',
+    artist: 'Band',
+    difficulty: Difficulty.Hard,
+    meter,
+    history: [],
+  });
+
+  it('get separate identities', () => {
+    const vms = toSongVMs([copy('Old', 8), copy('New', 11)], new Map(), {});
+    expect(vms.map((s) => s.twin)).toEqual([true, true]);
+    expect(new Set(vms.map((s) => s.uid)).size).toBe(2);
+    expect(new Set(vms.map((s) => s.copyKey)).size).toBe(2);
+  });
+
+  it('show their own best, told apart by level', () => {
+    const scores = { a: score(8, 0.99), b: score(11, 0.7) };
+    const vms = toSongVMs(
+      [copy('Old', 8), copy('New', 11)],
+      buildBestsBySong(scores),
+      {},
+      buildBestsByMeter(scores),
+    );
+    expect(vms.map((s) => s.bests[3]?.percent)).toEqual([0.99, 0.7]);
+  });
+
+  it('are favorited one at a time', () => {
+    const vms = toSongVMs([copy('Old', 8), copy('New', 11)], new Map(), {});
+    const favs = toggledFavorites(vms, vms[0], new Set());
+    expect(vms.map((s) => isFavorite(s, favs))).toEqual([true, false]);
+    expect(toggledFavorites(vms, vms[0], favs).size).toBe(0);
+  });
+
+  it('split a favorite saved by name before the second copy arrived', () => {
+    const vms = toSongVMs([copy('Old', 8), copy('New', 11)], new Map(), {});
+    const favs = toggledFavorites(vms, vms[0], new Set([vms[0].key]));
+    expect(vms.map((s) => isFavorite(s, favs))).toEqual([false, true]);
+  });
+
+  it('list one folder once when two sources overlap', () => {
+    const same = [copy('Old', 8, 'songs'), copy('Old', 8, 'pack')];
+    expect(toSongVMs(same, new Map(), {})).toHaveLength(1);
+  });
+});
+
+describe('sections', () => {
+  const rows = ['Alpha', 'Apple', 'Beta', 'Gamma', 'Glow'].map((title) => vm({ title }));
+  const jump = (from: number, dir: 1 | -1) => jumpSection(rows, from, dir, 'title', 2);
+
+  it('jump forward to the next letter and wrap', () => {
+    expect([jump(0, 1), jump(2, 1), jump(4, 1)]).toEqual([2, 3, 0]);
+  });
+
+  it('jump back to the start of this letter first, then the previous one', () => {
+    expect([jump(4, -1), jump(3, -1), jump(2, -1), jump(0, -1)]).toEqual([3, 2, 0, 3]);
+  });
+
+  it('follow the active sort', () => {
+    const s = vm({ title: '3y3s', pack: 'Mix', bpmSort: 174 });
+    expect(sectionOf(s, 'title', 2)).toBe('#');
+    expect(sectionOf(s, 'bpm', 2)).toBe('170');
+    expect(sectionOf(s, 'level', 2)).toBe('5');
+    expect(sectionOf(s, 'pack', 2)).toBe('Mix');
   });
 });
