@@ -266,7 +266,7 @@ export function Options({
     <Screen>
       <TitleBar title="Settings" back="Back to songs" onBack={onBack} />
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-[330px] flex-none flex-col bg-panel py-3">
+        <div data-nav-group className="flex w-[330px] flex-none flex-col bg-panel py-3">
           {SECTIONS.map((s) => (
             <button
               key={s}

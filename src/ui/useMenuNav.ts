@@ -6,6 +6,9 @@ import { subscribeMenuControls } from '../input/menuControls';
  * Makes a DOM screen fully navigable from six inputs: directions move focus to
  * the nearest control that way, START activates it, SELECT leaves. ◀▶ on a
  * slider adjusts it; text fields keep their typing keys.
+ *
+ * `data-nav-start` marks where focus begins. A `data-nav-group` is a column of
+ * its own: ▲▼ stay on their side of it, and ◀▶ into it land on its nav-start.
  */
 
 const FOCUSABLE =
@@ -56,8 +59,13 @@ function focus(el: HTMLElement | undefined): void {
   if (!el) return;
   // A gamepad produces no key events, so the browser never grants
   // :focus-visible — mark the pad cursor explicitly (styled in index.css).
-  document.querySelector('[data-pad-focus]')?.removeAttribute('data-pad-focus');
   el.setAttribute('data-pad-focus', '');
+  const unmark = () => {
+    if (document.activeElement === el) return; // only the window lost focus
+    el.removeAttribute('data-pad-focus');
+    el.removeEventListener('blur', unmark);
+  };
+  el.addEventListener('blur', unmark);
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'nearest' });
 }
@@ -66,13 +74,21 @@ function moveFocus(dir: Direction): void {
   const active = document.activeElement as HTMLElement | null;
   const items = visibleFocusables();
   if (!active || !items.includes(active)) return focus(items[0]);
-  const others = items.filter((el) => el !== active);
+  const groupOf = (el: HTMLElement) => el.closest('[data-nav-group]');
+  const vertical = dir === 'up' || dir === 'down';
+  const others = items.filter(
+    (el) => el !== active && !(vertical && groupOf(el) !== groupOf(active)),
+  );
   const i = nearestInDirection(
     active.getBoundingClientRect(),
     others.map((el) => el.getBoundingClientRect()),
     dir,
   );
-  if (i >= 0) focus(others[i]);
+  if (i < 0) return;
+  const group = groupOf(others[i]);
+  const entry =
+    group !== groupOf(active) ? group?.querySelector<HTMLElement>('[data-nav-start]') : null;
+  focus(entry ?? others[i]);
 }
 
 /** Nudge a focused <input type=range> from the pad (native arrows only work for
@@ -95,10 +111,14 @@ export function useMenuNav(onBack?: () => void): void {
     if (!items.includes(document.activeElement as HTMLElement))
       focus(items.find((el) => 'navStart' in el.dataset) ?? items[0]);
 
+    // Where the current press began: a held ◀▶ that arrives on a slider stops
+    // there instead of running its value.
+    let pressedOn: Element | null = null;
     return subscribeMenuControls((e) => {
       // Another screen already took this key (e.g. the one that opened this).
       if (!e.pressed || e.nativeEvent?.defaultPrevented) return;
       const active = document.activeElement as HTMLElement | null;
+      if (!e.repeat) pressedOn = active;
       const tag = active?.tagName;
       const isRange = tag === 'INPUT' && (active as HTMLInputElement).type === 'range';
       const isField = (tag === 'INPUT' && !isRange) || tag === 'SELECT' || tag === 'TEXTAREA';
@@ -126,7 +146,8 @@ export function useMenuNav(onBack?: () => void): void {
       if (keyboard && isField && code !== 'ArrowUp' && code !== 'ArrowDown') return;
       e.nativeEvent?.preventDefault();
       if (isRange && sideways) {
-        adjustRange(active as HTMLInputElement, e.role === 'left' ? -1 : 1);
+        if (!e.repeat || pressedOn === active)
+          adjustRange(active as HTMLInputElement, e.role === 'left' ? -1 : 1);
       } else {
         moveFocus(e.role);
       }

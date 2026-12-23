@@ -15,6 +15,7 @@ import {
   jumpSection,
   sectionOf,
   toggledFavorites,
+  copyKeyOf,
   toSongVMs,
   virtualWindow,
   type SongVM,
@@ -161,6 +162,25 @@ describe('toSongVMs', () => {
     expect(vms[0].levels).toEqual([null, null, null, 9, null]); // cached catalog levels
     expect(vms[0].bests[3]).toEqual({ percent: 0.9, grade: 'A' });
     expect(vms[0].plays).toBe(3);
+  });
+
+  it('keeps plays from before copies were counted, and counts new ones apart', () => {
+    const copy = (pack: string) =>
+      entryFromCatalog('s', {
+        dir: `${pack}/S`,
+        title: 'Song',
+        artist: 'Band',
+        pack,
+        bpm: '140',
+        levels: [null, null, null, 9, null],
+      });
+    const entries = [copy('P'), copy('Q')];
+    const key = songKey('Song', 'Band');
+    const plays = (counts: Record<string, number>) =>
+      toSongVMs(entries, new Map(), counts).map((vm) => vm.plays);
+    expect(plays({ [key]: 5 })).toEqual([5, 5]);
+    // Two more plays of the first copy: each adds to the name and to the copy.
+    expect(plays({ [key]: 7, [copyKeyOf(entries[0])]: 2 })).toEqual([7, 5]);
   });
 });
 

@@ -169,13 +169,16 @@ export function toSongVMs(
 ): SongVM[] {
   const seen = new Map<string, string | undefined>();
   const count = new Map<string, number>();
+  const copyPlays = new Map<string, number>();
   const facts: EntryFacts[] = [];
+  const own = (f: EntryFacts) => songPlays[f.copyKey] ?? 0;
   for (const e of entries) {
     const f = entryFacts(e);
     const print = `${f.copyKey}␟${f.bpm}␟${f.levels.join()}`;
     if (seen.has(print) && seen.get(print) !== e.sourceId) continue;
     seen.set(print, e.sourceId);
     count.set(f.key, (count.get(f.key) ?? 0) + 1);
+    copyPlays.set(f.key, (copyPlays.get(f.key) ?? 0) + own(f));
     facts.push(f);
   }
   return facts.map((f) => {
@@ -189,7 +192,11 @@ export function toSongVMs(
               lv == null ? null : (bestsByMeter.get(`${f.key}␟${i}␟${lv}`) ?? null),
             )
           : (bestsBySong.get(f.key) ?? NO_BESTS),
-      plays: (twin ? songPlays[f.copyKey] : songPlays[f.key]) ?? 0,
+      // A play counts for the name and for the copy, so what the copies don't
+      // account for dates from before copies were counted: credit it to each.
+      plays: twin
+        ? own(f) + Math.max(0, (songPlays[f.key] ?? 0) - (copyPlays.get(f.key) ?? 0))
+        : (songPlays[f.key] ?? 0),
     };
   });
 }

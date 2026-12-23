@@ -58,7 +58,8 @@ export function SongFolders({
         </div>
       )}
       <div className="text-[19px] text-muted">
-        Add your Songs folder or a single pack. You can also drop one anywhere on the song list.
+        {library.loading?.msg ??
+          'Add your Songs folder or a single pack. You can also drop one anywhere on the song list.'}
       </div>
       {library.sources.map((s) => {
         const count = library.entries.filter((e) => e.sourceId === s.id).length;
@@ -98,7 +99,10 @@ export function SongFolders({
           </Button>
         )}
         <span className="flex-1" />
-        <Button onClick={onClose}>Done</Button>
+        {/* With folders listed, a second START must not hide the first one. */}
+        <Button data-nav-start={library.sources.length > 0 ? '' : undefined} onClick={onClose}>
+          Done
+        </Button>
       </div>
       <div className="text-[17px] text-muted">
         Adding a folder needs a mouse or keyboard; browsers don’t allow it from a pad.

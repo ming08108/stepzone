@@ -74,8 +74,10 @@ interface Row {
   value?: string;
   changed?: boolean;
   disabled?: boolean;
-  /** ◀▶ does one thing rather than stepping a value; held keys don't repeat it. */
+  /** ◀▶ does one thing rather than stepping a value. */
   once?: boolean;
+  /** A long scale: holding ◀▶ keeps stepping. Anything else takes one press each. */
+  holds?: boolean;
   adjust: (dir: 1 | -1) => void;
 }
 
@@ -277,6 +279,7 @@ export function PlayerOptions({
     {
       id: 'speed',
       label: 'Scroll speed',
+      holds: true,
       value: isX ? `${speed.toFixed(2)}×` : `${settings.scrollMode}${Math.round(speed)}`,
       adjust: (dir) =>
         update({
@@ -363,12 +366,14 @@ export function PlayerOptions({
       rows.push(
         {
           id: 'loopstart',
+          holds: true,
           label: `From measure (${formatTime(seconds(loopStart - 1))})`,
           value: `${loopStart}`,
           adjust: (dir) => setLoopTo(clamp(1, loopStart + dir, loopEnd), loopEnd),
         },
         {
           id: 'loopend',
+          holds: true,
           label: `To measure (${formatTime(seconds(loopEnd))})`,
           value: `${loopEnd}`,
           adjust: (dir) => setLoopTo(loopStart, clamp(loopStart, loopEnd + dir, measures)),
@@ -444,9 +449,9 @@ export function PlayerOptions({
       case 'left':
       case 'right': {
         const dir = menuRole(e) === 'right' ? 1 : -1;
-        if (row) {
-          if (!(row.once && e.repeat)) row.adjust(dir);
-        } else if (!selfReady) setSlot(stepSlot(charts, slot, dir));
+        if (e.repeat && !row?.holds) break;
+        if (row) row.adjust(dir);
+        else if (!selfReady) setSlot(stepSlot(charts, slot, dir));
         break;
       }
       case 'confirm':

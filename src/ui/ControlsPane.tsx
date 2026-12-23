@@ -61,7 +61,7 @@ export function ControlsPane({ pads, onInputTest }: { pads: PadInfo[]; onInputTe
   current.current = bindings;
 
   // While waiting for a press, the bus is muted so it binds without also
-  // driving the menu. Escape cancels.
+  // driving the menu. Escape cancels, and so does a pad when a key is wanted.
   useEffect(() => {
     if (!capture) return;
     const { role, device } = capture;
@@ -78,24 +78,28 @@ export function ControlsPane({ pads, onInputTest }: { pads: PadInfo[]; onInputTe
     };
     window.addEventListener('keydown', onKey, true);
 
-    let raf = 0;
-    if (device === 'gamepad') {
-      // The button that opened this is still down: it doesn't count until released.
-      const stillHeld = new Set(pressedGamepadButtons());
-      const poll = () => {
-        const pressed = pressedGamepadButtons();
-        const fresh = pressed.find((button) => !stillHeld.has(button));
-        if (fresh !== undefined) {
+    // The button that opened this is still down: it doesn't count until released.
+    const stillHeld = new Set(pressedGamepadButtons());
+    let cancel: ReturnType<typeof setTimeout> | undefined;
+    const poll = () => {
+      const pressed = pressedGamepadButtons();
+      const fresh = pressed.find((button) => !stillHeld.has(button));
+      if (fresh !== undefined) {
+        if (device === 'gamepad') {
           const b = current.current;
           save.current({ ...b, gamepad: { ...b.gamepad, [role]: fresh } });
-          return;
+        } else {
+          // Some pads also type a key for the same step: let that bind first.
+          cancel = setTimeout(() => setCapture(null), 200);
         }
-        for (const button of stillHeld) if (!pressed.includes(button)) stillHeld.delete(button);
-        raf = requestAnimationFrame(poll);
-      };
+        return;
+      }
+      for (const button of stillHeld) if (!pressed.includes(button)) stillHeld.delete(button);
       raf = requestAnimationFrame(poll);
-    }
+    };
+    let raf = requestAnimationFrame(poll);
     return () => {
+      clearTimeout(cancel);
       setBindCaptureActive(false);
       window.removeEventListener('keydown', onKey, true);
       cancelAnimationFrame(raf);

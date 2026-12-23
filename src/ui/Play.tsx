@@ -20,6 +20,7 @@ import { roomState, subscribeRoom } from './roomStore';
 import { useControls } from './useControls';
 import { useSettings } from './SettingsContext';
 import { PlayHud, QuitHint } from './hud/PlayHud';
+import { RaceBar } from './hud/RaceBar';
 import { useHudTelemetry } from './hud/useHudTelemetry';
 import { LoadingSplash } from './LoadingSplash';
 import { Button } from './kit';
@@ -197,7 +198,9 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
   // drawn by the session as extra field views on the same canvas). Up to 3
   // rivals are shown as fields. Each keeps its own scan cursor into its
   // player's note feed.
-  const rivalsRef = useRef<{ id: number; judge: Judge; feedback: Feedback; cursor: number }[]>([]);
+  const rivalsRef = useRef<
+    { id: number; name: string; judge: Judge; feedback: Feedback; cursor: number }[]
+  >([]);
 
   const cleanupBg = () => {
     const m = bgMediaRef.current;
@@ -392,6 +395,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
       rivalSrcs.push({ judge: rivalJudge, feedback: rivalFeedback });
       rivalsRef.current.push({
         id: opp.id,
+        name: opp.name,
         judge: rivalJudge,
         feedback: rivalFeedback,
         cursor: 0,
@@ -627,6 +631,16 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
     else void el.requestFullscreen?.();
   };
 
+  const playControls = (
+    <>
+      <QuitHint />
+      <Button className="h-[36px]! text-[16px]!" onClick={toggleFullscreen}>
+        Fullscreen
+      </Button>
+      <span className="text-muted">{fps} fps</span>
+    </>
+  );
+
   return (
     <div ref={wrapRef} className="fixed inset-0 overflow-hidden bg-void font-display text-ink">
       {/* One canvas, one render: in versus the field draws BOTH players'
@@ -660,13 +674,27 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
         />
       )}
 
-      {phase === 'playing' && (req.versus || settings.noteSkin !== 'arcade') && (
-        <div className="absolute bottom-3 left-3 z-[3] flex items-center gap-5 bg-base/85 py-2 pr-4 pl-2 text-[17px]">
-          <Button className="h-[36px]! text-[16px]!" onClick={toggleFullscreen}>
-            Fullscreen
-          </Button>
-          <QuitHint />
-          <span className="text-muted">{fps} fps</span>
+      {phase === 'playing' && req.versus && settings.noteSkin === 'arcade' && (
+        <RaceBar
+          you={{
+            id: req.versus.room.selfId,
+            name: req.versus.room.self?.name ?? 'You',
+            percent: sessionRef.current?.judge.percentDancePoints ?? 0,
+          }}
+          rivals={rivalsRef.current.map((rv) => ({
+            id: rv.id,
+            name: rv.name,
+            percent: rv.judge.percentDancePoints,
+          }))}
+        >
+          {playControls}
+        </RaceBar>
+      )}
+
+      {/* Simply Love draws names and scores itself. */}
+      {phase === 'playing' && settings.noteSkin !== 'arcade' && (
+        <div className="absolute bottom-3 left-3 z-[3] flex items-center gap-5 bg-base/85 px-4 py-2 text-[17px]">
+          {playControls}
         </div>
       )}
 
