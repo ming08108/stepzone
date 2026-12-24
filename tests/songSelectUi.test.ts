@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { applyCollection, clearState, collectionId, collectionRows } from '../src/ui/songSelectUi';
+import { favoritesOf } from '../src/app/favorites';
 import type { SongVM } from '../src/ui/songSelectModel';
 
 const vm = (over: Partial<SongVM>): SongVM => ({
@@ -54,7 +55,7 @@ describe('collections', () => {
     vm({ key: 'c', pack: '' }),
   ];
   const ctx = {
-    favs: new Set(['a']),
+    favs: favoritesOf([{ name: 'a' }]),
     diff: 2,
   };
 

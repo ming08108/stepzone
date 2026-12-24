@@ -7,7 +7,8 @@
  */
 
 import type { ChartScore } from '../app/scores';
-import { songKey } from '../app/favorites';
+import { songKey, type Favorite, type Favorites } from '../app/favorites';
+import { chartContentHash } from '../song/chartHash';
 import { difficultyToString } from '../song/difficulty';
 import { Song } from '../song/song';
 import { entryDir, entryUid, songBpmRange, type LibraryEntry } from '../io/songFiles';
@@ -29,7 +30,7 @@ export interface SongVM {
   uid: string;
   /** Favorites/stats key (app/favorites songKey) — shared by same-named songs. */
   key: string;
-  /** Favorites key for THIS copy, telling same-named songs apart. */
+  /** Name plus pack and folder: THIS copy, telling same-named songs apart. */
   copyKey: string;
   /** Another song in the library has the same title and artist. */
   twin: boolean;
@@ -79,6 +80,7 @@ export function entryFromCatalog(sourceId: string, c: CatalogSong): LibraryEntry
     bpm: c.bpm,
     levels: c.levels,
     lazyDir: c.dir,
+    hash: c.hash,
   };
 }
 
@@ -203,32 +205,80 @@ export function toSongVMs(
 
 /* ── favorites ───────────────────────────────────────────────────────────── */
 
-/** Favorited, either by name (how unique songs are stored) or as this copy. */
-export function isFavorite(vm: SongVM, favs: ReadonlySet<string>): boolean {
-  return favs.has(vm.key) || favs.has(vm.copyKey);
+// Hashing a song's charts costs more than parsing it, so it happens once per
+// entry and only for songs that share a name with a favorite.
+const hashCache = new WeakMap<LibraryEntry, string>();
+
+/** Identity of a song's charts; null while its simfile hasn't been read. */
+export function songHash(e: LibraryEntry): string | null {
+  if (e.song.charts.length === 0) return e.hash ?? null;
+  let hash = hashCache.get(e);
+  if (hash === undefined) {
+    hash = e.song.charts
+      .map((c) => chartContentHash(e.song, c))
+      .sort()
+      .join('');
+    hashCache.set(e, hash);
+  }
+  return hash;
+}
+
+function matches(f: Favorite, vm: SongVM): boolean {
+  if (!f.copy && !f.hash) return true;
+  const hash = f.hash && songHash(vm.entry);
+  return hash ? hash === f.hash : f.copy === vm.copyKey;
+}
+
+const favoriteOf = (vm: SongVM): Favorite => ({
+  name: vm.key,
+  copy: vm.copyKey,
+  hash: songHash(vm.entry) ?? undefined,
+});
+
+export function isFavorite(vm: SongVM, favs: Favorites): boolean {
+  return favs.get(vm.key)?.some((f) => matches(f, vm)) ?? false;
 }
 
 /**
- * Flip one song's favorite. Same-named songs are stored per copy; a name-level
- * favorite saved before the library had twins is split across the other copies
- * so un-starring one leaves the rest alone.
+ * Flip one song's favorite. An old favorite that only recorded a name covers
+ * every song called that; removing it from one keeps it on the others.
  */
-export function toggledFavorites(
-  songs: readonly SongVM[],
-  vm: SongVM,
-  favs: ReadonlySet<string>,
-): Set<string> {
-  const next = new Set(favs);
-  if (!isFavorite(vm, favs)) {
-    next.add(vm.twin ? vm.copyKey : vm.key);
-    return next;
-  }
-  if (vm.twin && next.has(vm.key)) {
-    for (const s of songs) if (s.key === vm.key) next.add(s.copyKey);
-  }
-  next.delete(vm.key);
-  next.delete(vm.copyKey);
+export function toggledFavorites(songs: readonly SongVM[], vm: SongVM, favs: Favorites): Favorites {
+  const list = favs.get(vm.key) ?? [];
+  const next = new Map(favs);
+  if (!isFavorite(vm, favs)) return next.set(vm.key, [...list, favoriteOf(vm)]);
+  const byName = list.some((f) => !f.copy && !f.hash);
+  const others = byName ? songs.filter((s) => s.key === vm.key && s !== vm).map(favoriteOf) : [];
+  const rest = [...list, ...others].filter((f) => !matches(f, vm));
+  if (rest.length > 0) next.set(vm.key, rest);
+  else next.delete(vm.key);
   return next;
+}
+
+/**
+ * Tie favorites to their charts as soon as the library allows: a name-only one
+ * when a single song has that name, and any whose simfile has since been read.
+ * Returns `favs` itself when there is nothing to do.
+ */
+export function pinnedFavorites(songs: readonly SongVM[], favs: Favorites): Favorites {
+  const open = new Set<string>();
+  for (const [name, list] of favs) if (list.some((f) => !f.hash)) open.add(name);
+  if (open.size === 0) return favs;
+  const rows = new Map<string, SongVM[]>();
+  for (const s of songs) if (open.has(s.key)) rows.set(s.key, [...(rows.get(s.key) ?? []), s]);
+  let next: Map<string, readonly Favorite[]> | null = null;
+  for (const [name, vms] of rows) {
+    let changed = false;
+    const list = favs.get(name)!.map((f) => {
+      if (f.hash) return f;
+      const vm = f.copy ? vms.find((s) => s.copyKey === f.copy) : vms.length === 1 ? vms[0] : null;
+      if (!vm || (f.copy && !songHash(vm.entry))) return f;
+      changed = true;
+      return favoriteOf(vm);
+    });
+    if (changed) (next ??= new Map(favs)).set(name, list);
+  }
+  return next ?? favs;
 }
 
 /* ── sections (letter / level / pack jumps) ──────────────────────────────── */
@@ -330,7 +380,8 @@ export function filterSort(songs: readonly SongVM[], o: FilterSortOpts): SongVM[
 const cmp = <T extends string | number>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export interface VirtualWindow {
-  /** Pixel offset of the row strip (centers the selection, clamped at ends). */
+  /** Pixel offset of the row strip: centers the selection, clamps at the ends,
+   *  and always starts on a whole row. */
   off: number;
   /** First/last row indices to render (with a small overscan). */
   first: number;
@@ -344,11 +395,10 @@ export function virtualWindow(
   sel: number,
   rowH: number,
 ): VirtualWindow {
-  const off = Math.max(
-    Math.min(viewH - total * rowH, 0),
-    Math.min(0, viewH / 2 - (sel + 0.5) * rowH),
-  );
-  const first = Math.max(0, Math.floor(-off / rowH) - 4);
+  const most = Math.max(0, total - Math.floor(viewH / rowH));
+  const top = Math.max(0, Math.min(most, Math.round(sel + 0.5 - viewH / rowH / 2)));
+  const off = top === 0 ? 0 : -top * rowH;
+  const first = Math.max(0, top - 4);
   const last = Math.min(total, Math.ceil((-off + viewH) / rowH) + 4);
   return { off, first, last };
 }

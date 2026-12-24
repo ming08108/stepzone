@@ -13,26 +13,36 @@ import {
   type ReactNode,
 } from 'react';
 import { computeChartStats, type ChartStats } from '../analysis/chartStats';
+import type { UiSize } from '../app/settings';
 import type { Song } from '../song/song';
 import type { Steps } from '../song/steps';
 import { DIFF_SLOT_COLORS, DIFF_SLOT_NAMES } from './difficultyUi';
 import { gradeColor } from './grades';
+import { useSettings } from './SettingsContext';
 
 /* ── the screen ──────────────────────────────────────────────────────────── */
 
-// Menus are drawn for a 1600×900 stage and scaled to the window, so a TV across
-// the room gets bigger text rather than more empty space.
-const uiScale = () =>
-  Math.max(0.7, Math.min(3, window.innerWidth / 1600, window.innerHeight / 900));
+const SIZE: Record<UiSize, number> = { small: 0.88, medium: 1, large: 1.25 };
 
-function useUiScale(): number {
-  const [scale, setScale] = useState(uiScale);
+/**
+ * CSS zoom for the menus. They are laid out for 1600×900 and grow with bigger
+ * windows; smaller ones keep the text size and give up empty space instead,
+ * down to the 1280×720 the layouts need.
+ */
+export function uiZoom(w: number, h: number, size: UiSize): number {
+  const fits = Math.min(w / 1280, h / 720);
+  return Math.min(3, fits, Math.max(1, Math.min(w / 1600, h / 900)) * SIZE[size]);
+}
+
+export function useUiZoom(): number {
+  const { settings } = useSettings();
+  const [win, setWin] = useState({ w: innerWidth, h: innerHeight });
   useEffect(() => {
-    const on = () => setScale(uiScale());
+    const on = () => setWin({ w: innerWidth, h: innerHeight });
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);
-  return scale;
+  return uiZoom(win.w, win.h, settings.uiSize);
 }
 
 export function Screen({
@@ -48,10 +58,10 @@ export function Screen({
   style?: CSSProperties;
   children: ReactNode;
 } & Omit<React.HTMLAttributes<HTMLDivElement>, 'slot'>) {
-  const zoom = useUiScale();
+  const zoom = useUiZoom();
   return (
     <div
-      className={`fixed inset-0 flex flex-col overflow-hidden bg-base font-display text-[18px] text-ink ${className}`}
+      className={`fixed inset-0 flex flex-col overflow-hidden bg-base font-display text-[14px] text-ink ${className}`}
       style={
         {
           zoom,
@@ -64,10 +74,6 @@ export function Screen({
       {children}
     </div>
   );
-}
-
-export function Logo() {
-  return <span className="heavy text-[32px] leading-none tracking-[-0.01em]">Stepzone</span>;
 }
 
 /** The title bar of a sub-screen: what it is, and the way out for a mouse. */
@@ -83,8 +89,8 @@ export function TitleBar({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex h-[76px] flex-none items-center gap-6 bg-panel px-8">
-      <span className="heavy text-[34px] leading-none">{title}</span>
+    <div className="flex h-[48px] flex-none items-center gap-3 border-b border-line bg-panel px-4">
+      <span className="text-[16px] font-bold">{title}</span>
       <span className="flex-1" />
       {children}
       {onBack && <Button onClick={onBack}>{back}</Button>}
@@ -94,9 +100,6 @@ export function TitleBar({
 
 /* ── buttons and rows ────────────────────────────────────────────────────── */
 
-/** The cursor: a solid plate in the armed colour. */
-export const PLATE = 'bg-armed text-void';
-
 export function Button({
   primary = false,
   className = '',
@@ -104,11 +107,46 @@ export function Button({
 }: { primary?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
-      className={`flex h-[48px] flex-none items-center justify-center gap-2 px-5 font-bold whitespace-nowrap disabled:opacity-40 ${
-        primary ? 'heavy bg-armed text-[22px] text-void' : 'bg-raised text-[18px] hover:bg-line'
+      className={`flex h-[32px] flex-none items-center justify-center gap-2 rounded-[4px] border px-3 whitespace-nowrap disabled:opacity-40 ${
+        primary
+          ? 'border-transparent bg-armed font-bold text-void enabled:hover:brightness-110'
+          : 'border-line bg-raised font-semibold enabled:hover:border-faint'
       } ${className}`}
       {...props}
     />
+  );
+}
+
+/** Pick one of a few: every choice is visible, the current one is lit. */
+export function Choice<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<readonly [T, string]>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1">
+      {options.map(([id, text]) => (
+        <button
+          key={id}
+          role="radio"
+          aria-checked={id === value}
+          onClick={() => onChange(id)}
+          className={`h-[30px] rounded-[4px] border px-3 text-[13px] font-semibold ${
+            id === value
+              ? 'border-muted bg-line text-ink'
+              : 'border-line text-muted hover:border-faint hover:text-ink'
+          }`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -145,25 +183,25 @@ export function ValueRow({
         e.stopPropagation();
         onAdjust?.(dir);
       }}
-      className="flex h-full w-[30px] flex-none items-center justify-center opacity-70 hover:opacity-100"
+      className="flex h-full w-[22px] flex-none items-center justify-center text-faint hover:text-ink"
     >
-      <Arrow dir={dir < 0 ? 'left' : 'right'} size={15} />
+      <Chevron dir={dir} />
     </button>
   );
   return (
     <div
       ref={rowRef}
       onClick={onActivate ?? (() => onAdjust?.(1))}
-      className={`flex h-[44px] flex-none cursor-pointer items-center gap-2 pl-4 text-[19px] ${
-        on ? PLATE : 'hover:bg-raised'
-      } ${disabled ? 'opacity-50' : ''} ${onAdjust ? 'pr-1' : 'pr-4'}`}
+      className={`flex h-[32px] flex-none cursor-pointer items-center gap-1 pl-4 ${
+        on ? 'cursor-row' : 'hover:bg-raised/60'
+      } ${disabled ? 'opacity-45' : ''} ${onAdjust ? 'pr-2' : 'pr-4'}`}
     >
-      <span className={`min-w-0 flex-1 truncate ${on ? 'font-bold' : ''}`}>{label}</span>
+      <span className={`min-w-0 flex-1 truncate ${on ? 'text-ink' : 'text-muted'}`}>{label}</span>
       {onAdjust && stepper(-1)}
       {value !== undefined && (
         <span
-          className={`truncate text-center font-bold ${onAdjust ? 'min-w-[88px]' : ''} ${
-            changed && !on ? 'text-warn' : ''
+          className={`truncate text-center font-semibold ${onAdjust ? 'min-w-[72px]' : ''} ${
+            changed ? 'text-warn' : ''
           }`}
         >
           {value}
@@ -171,6 +209,14 @@ export function ValueRow({
       )}
       {onAdjust && stepper(1)}
     </div>
+  );
+}
+
+function Chevron({ dir }: { dir: 1 | -1 }) {
+  return (
+    <svg width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" aria-hidden>
+      <path d={dir < 0 ? 'M6.5 1.5 2 6l4.5 4.5' : 'M1.5 1.5 6 6l-4.5 4.5'} strokeWidth="1.8" />
+    </svg>
   );
 }
 
@@ -191,8 +237,8 @@ export function Arrow({ dir, size = 16 }: { dir: keyof typeof TURN; size?: numbe
 export function Heading({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="flex items-baseline gap-3">
-      <span className="flex-1 text-[17px] font-semibold text-muted">{children}</span>
-      {right !== undefined && <span className="text-[17px] text-muted">{right}</span>}
+      <span className="flex-1 text-[13px] font-semibold">{children}</span>
+      {right !== undefined && <span className="text-[13px] text-muted">{right}</span>}
     </div>
   );
 }
@@ -236,7 +282,7 @@ export function formatTime(seconds: number): string {
  *  playing position, and report clicks as song seconds. */
 export function DensityGraph({
   stats,
-  height = 56,
+  height = 48,
   window: win,
   position,
   onPick,
@@ -261,6 +307,8 @@ export function DensityGraph({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stats],
   );
+  const from = win ? x(win.startSeconds) : 0;
+  const to = win ? Math.max(from + 0.1, x(win.endSeconds)) : 0;
   // Moved outside React: the playhead runs at frame rate.
   useEffect(() => {
     if (!position) return;
@@ -280,7 +328,7 @@ export function DensityGraph({
 
   return (
     <div
-      className={`relative w-full bg-raised/60 ${onPick ? 'cursor-pointer' : ''}`}
+      className={`relative w-full bg-base ${onPick ? 'cursor-pointer' : ''}`}
       style={{ height }}
       onClick={(e) => {
         const box = e.currentTarget.getBoundingClientRect();
@@ -289,21 +337,32 @@ export function DensityGraph({
     >
       {bins.length > 0 && (
         <svg
-          className="absolute inset-0 h-full w-full text-armed"
+          className="absolute inset-0 h-full w-full"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
         >
-          <path d={path} fill="currentColor" />
+          <path d={path} className="fill-faint" />
+          {win && (
+            <svg
+              x={from}
+              width={to - from}
+              height="100"
+              viewBox={`${from} 0 ${to - from} 100`}
+              preserveAspectRatio="none"
+            >
+              <path d={path} className="fill-armed" />
+            </svg>
+          )}
         </svg>
       )}
       {win && bins.length > 0 && (
         <div
-          className="absolute -inset-y-1 border-x-[3px] border-ink bg-ink/20"
-          style={{ left: `${x(win.startSeconds)}%`, right: `${100 - x(win.endSeconds)}%` }}
+          className="absolute inset-y-0 border-x border-ink"
+          style={{ left: `${from}%`, width: `${to - from}%` }}
         />
       )}
       {position && (
-        <div ref={playhead} className="absolute inset-y-0 w-[3px] bg-ink" style={{ opacity: 0 }} />
+        <div ref={playhead} className="absolute inset-y-0 w-[2px] bg-ink" style={{ opacity: 0 }} />
       )}
     </div>
   );
@@ -324,7 +383,7 @@ export function ChartTally({ stats }: { stats: ChartStats }) {
     [stats.tech?.brackets ?? 0, 'brackets'],
   ];
   return (
-    <div className="flex flex-wrap gap-x-4 text-[17px] leading-[1.45] text-muted">
+    <div className="flex flex-wrap gap-x-3 text-[13px] leading-[1.5] text-muted">
       {parts
         .filter(([n]) => n > 0)
         .map(([n, label]) => (
@@ -334,6 +393,15 @@ export function ChartTally({ stats }: { stats: ChartStats }) {
           </span>
         ))}
     </div>
+  );
+}
+
+/** "Hard 16", as it appears beside a title. */
+export function ChartTag({ slot, meter }: { slot: number; meter: number }) {
+  return (
+    <span className="flex-none rounded-[3px] bg-armed px-[0.5em] py-[0.25em] leading-none font-bold text-void">
+      {DIFF_SLOT_NAMES[slot]} {meter}
+    </span>
   );
 }
 
@@ -353,7 +421,7 @@ export function DifficultyLadder({
   onPick: (slot: number) => void;
 }) {
   return (
-    <div className="flex gap-[6px]">
+    <div className="flex gap-1">
       {DIFF_SLOT_NAMES.map((name, i) => {
         const level = levels[i];
         const on = i === slot && level != null;
@@ -364,22 +432,24 @@ export function DifficultyLadder({
             tabIndex={-1}
             disabled={level == null || locked}
             onClick={() => onPick(i)}
-            className="flex h-[84px] flex-1 flex-col items-center justify-center gap-[5px] leading-none"
+            className={`flex h-[52px] flex-1 flex-col items-center justify-center gap-[5px] rounded-[4px] border leading-none ${
+              on ? '' : 'border-line enabled:hover:border-faint'
+            }`}
             style={
-              on
-                ? { background: color, color: 'var(--color-void)', flexGrow: 1.25 }
-                : { color, boxShadow: `inset 0 4px ${color}`, background: 'var(--color-raised)' }
+              on ? { background: color, borderColor: color, color: 'var(--color-void)' } : { color }
             }
           >
             <span
-              className={`heavy ${on ? 'text-[38px]' : 'text-[28px]'} ${level == null ? 'opacity-30' : ''}`}
+              className={`text-[20px] font-bold ${level == null ? 'text-faint opacity-60' : ''}`}
             >
               {level ?? '–'}
             </span>
-            <span className={`text-[15px] font-semibold ${level == null ? 'opacity-40' : ''}`}>
+            <span
+              className={`text-[12px] ${on ? 'font-semibold' : level == null ? 'text-faint opacity-60' : 'text-muted'}`}
+            >
               {name}
+              {grades?.[i] && <span className="font-bold"> {grades[i]}</span>}
             </span>
-            {grades?.[i] && <span className="text-[15px] font-bold">{grades[i]}</span>}
           </button>
         );
       })}
@@ -399,9 +469,9 @@ export function BestPair({
 }) {
   const cell = (label: string, percent: number | null, note?: ReactNode) => (
     <div className="min-w-0 flex-1">
-      <div className="text-[17px] font-semibold text-muted">{label}</div>
+      <div className="text-[13px] text-muted">{label}</div>
       <div className="flex items-baseline gap-2">
-        <span className="heavy text-[30px] leading-[1.15]">
+        <span className="text-[20px] leading-[1.25] font-bold">
           {percent === null ? (
             <span className="text-faint">–</span>
           ) : (
@@ -418,7 +488,7 @@ export function BestPair({
         'Your best',
         best?.percent ?? null,
         best && (
-          <span className="heavy text-[24px]" style={{ color: gradeColor(best.grade) }}>
+          <span className="font-bold" style={{ color: gradeColor(best.grade) }}>
             {best.grade}
           </span>
         ),
@@ -426,7 +496,7 @@ export function BestPair({
       {cell(
         rate === 1 ? 'World best' : `World best at ${rate.toFixed(2)}×`,
         world?.percent ?? null,
-        world && <span className="truncate text-[17px] text-muted">{world.playerName}</span>,
+        world && <span className="truncate text-[13px] text-muted">{world.playerName}</span>,
       )}
     </div>
   );

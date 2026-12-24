@@ -127,6 +127,8 @@ export interface LibraryEntry {
   bpm?: string;
   /** Catalog-cached dance-single meters by slot before the simfile is parsed. */
   levels?: Array<number | null>;
+  /** Catalog-cached identity of its charts, when a favorite shares its name. */
+  hash?: string;
   /** Song folder path for on-demand loading from its source (catalog entries). */
   lazyDir?: string;
 }

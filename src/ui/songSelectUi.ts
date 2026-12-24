@@ -2,6 +2,7 @@
  * Song select's vocabulary: whether you've cleared a chart, and the collections
  * the sidebar lists. Pure, so it unit-tests in Node next to songSelectModel.
  */
+import type { Favorites } from '../app/favorites';
 import { isFavorite, type SongVM } from './songSelectModel';
 
 export type ClearState = 'cleared' | 'tried' | 'never';
@@ -53,7 +54,7 @@ export const collectionId = (c: Collection): string =>
 const packOf = (s: SongVM): string => s.pack || 'No pack';
 
 interface Ctx {
-  favs: ReadonlySet<string>;
+  favs: Favorites;
   diff: number;
 }
 

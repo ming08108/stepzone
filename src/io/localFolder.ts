@@ -314,6 +314,8 @@ export interface CatalogSong {
   bpm?: string;
   /** dance-single meters by slot [Beginner…Expert]; null = no chart. */
   levels?: Array<number | null>;
+  /** Identity of its charts, kept for songs that share a name with a favorite. */
+  hash?: string;
 }
 
 interface SourceCatalog {

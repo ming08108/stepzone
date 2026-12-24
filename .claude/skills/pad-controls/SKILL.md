@@ -34,7 +34,8 @@ Menus read the bus in one of two ways, both with hold-to-repeat for pads
 - **`useMenuNav`** — screens made of ordinary buttons (settings, results,
   dialogs). Directions move focus to the nearest control that way, Start clicks
   it, Select calls `onBack`. A `role="dialog"` traps focus; `data-nav-start`
-  marks where focus begins. Prefer this for anything new.
+  marks where focus begins, `data-nav-group` a column that ▲▼ don't leave,
+  `data-nav-bar` a row that ◀▶ don't leave. Prefer this for anything new.
 - **`useGamepadKeys`** — screens with their own cursor (song select, play
   options, the party bar). It turns each pad role into a synthetic keydown, and
   the screen's keydown handler resolves it with `menuRole(e)`. Such handlers must
@@ -59,9 +60,10 @@ Select** for actions. So:
 
 - **`confirm` (Start) = the primary forward action** — open / select / play.
 - **`back` (Select) = go up a level.** The song list is the root, so there
-  Select opens the sidebar instead (packs, favorites, sort, level range, letter
-  jump, random, multiplayer, settings) and pressing it again returns to the list.
-  The sidebar opens on the active collection: packs are below, options above.
+  Select opens the sidebar instead (sort, level range, letter jump, random,
+  favorite, lists, packs) and pressing it again returns to the list. The sidebar
+  opens on the active list; ◀ jumps to its first row, and ▲ from there reaches
+  the top bar (songs, multiplayer, song folders, settings).
 - **Don't strand actions on a screen with no free button.** If the arrows and
   Start/Select are spoken for, the action becomes a row in the sidebar (or in the
   options list), not a 7th binding that doesn't exist.
@@ -74,7 +76,7 @@ Select** for actions. So:
 
 Everything a player needs to _pick a song, set options, and play_ is core and
 must be pad-operable: pack/song navigation, difficulty, the sort/filter menu,
-player options, starting, and quitting a song (hold-to-quit on `back`).
+player options, settings, starting, and quitting a song (hold-to-quit on `back`).
 
 A few power-user conveniences are legitimately mouse/keyboard-only because a pad
 can't express them and a player never needs them mid-session: **typing** in the

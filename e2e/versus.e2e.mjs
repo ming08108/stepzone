@@ -85,6 +85,10 @@ const readCode = async (pg) =>
 /** A context with a fixed online identity, booted to the 3-pane song select. */
 async function playerPage(browser, base, name, { query = '' } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // A pad plugged into this machine must not press buttons in the test.
+  await context.addInitScript(() => {
+    navigator.getGamepads = () => [];
+  });
   await context.addInitScript((n) => {
     localStorage.setItem(
       'notefield.net.identity.v1',
@@ -146,14 +150,14 @@ try {
   } else {
     const bravo = await playerPage(browser, base, 'BRAVO');
 
-    // 1. ALPHA: song → Play options → the MULTIPLAYER row (last row — one ▲ wraps
-    //    to it) → ▶ hosts a room. The party bar shows the arrow code, and the
+    // 1. ALPHA: song → Play options → "Host a room" (second from the end — ▲ wraps
+    //    to "All settings", then once more) → ▶ hosts a room. The party bar shows the arrow code, and the
     //    song is announced to the room automatically.
     await alpha.keyboard.press('Enter');
     await alpha.waitForFunction(() => /Scroll speed/.test(document.body.innerText), null, {
       timeout: 10_000,
     });
-    await alpha.keyboard.press('ArrowUp'); // DIFFICULTY wraps to MULTIPLAYER (last row)
+    for (let i = 0; i < 2; i++) await alpha.keyboard.press('ArrowUp'); // → Host a room
     await alpha.keyboard.press('ArrowRight'); // host a room
     await alpha.waitForFunction(() => document.querySelectorAll('[data-arrow]').length >= 6, null, {
       timeout: 15_000,
@@ -165,10 +169,12 @@ try {
       codeLdur || 'none',
     );
 
-    // 2. BRAVO joins from SONG SELECT: the sidebar's Multiplayer row opens the
+    // 2. BRAVO joins from SONG SELECT: the top bar's Multiplayer tab opens the
     //    party bar → Join with a code → press the 6 arrows.
     await bravo.keyboard.press('Escape'); // song list → sidebar, on "All songs"
-    for (let i = 0; i < 7; i++) await bravo.keyboard.press('ArrowUp'); // → Multiplayer
+    await bravo.keyboard.press('ArrowLeft'); // → the first sidebar row
+    await bravo.keyboard.press('ArrowUp'); // → the top bar, on Settings
+    for (let i = 0; i < 2; i++) await bravo.keyboard.press('ArrowLeft'); // → Multiplayer
     await bravo.keyboard.press('Enter'); // open the party bar
     await bravo.waitForFunction(() => document.body.innerText.includes('Play together'), null, {
       timeout: 10_000,

@@ -14,11 +14,16 @@ import { A3_JUDGMENT } from '../../render/gpu/ddrA3Art';
 import { difficultyToString } from '../../song/difficulty';
 import type { Song } from '../../song/song';
 import type { Steps } from '../../song/steps';
-import { difficultyColor, DIFF_SLOT_NAMES, difficultySlot } from '../difficultyUi';
+import { difficultyColor, difficultySlot } from '../difficultyUi';
+import type { UiSize } from '../../app/settings';
 import { gradeColor } from '../grades';
-import { chartStatsOf, formatTime } from '../kit';
+import { useSettings } from '../SettingsContext';
+import { chartStatsOf, formatTime, ChartTag } from '../kit';
 import { fieldMetrics } from './fieldMetrics';
 import type { HudTelemetry } from './useHudTelemetry';
+
+/** The panel and bottom bar follow Settings, Interface size; the field doesn't. */
+const HUD_SIZE: Record<UiSize, number> = { small: 0.88, medium: 1, large: 1.25 };
 
 /** Wider than any judgment window, so a tick never clamps silently. */
 export const TIMING_RANGE_MS = 90;
@@ -51,12 +56,12 @@ const TALLY_ORDER = [
 export function TimingBar({ recentMs, meanMs }: { recentMs: number[]; meanMs: number | null }) {
   return (
     <div>
-      <div className="relative h-[52px] overflow-hidden bg-raised">
-        <div className="absolute inset-y-0 left-1/2 -ml-px w-[2px] bg-muted" />
+      <div className="relative h-[36px] overflow-hidden rounded-[3px] bg-raised">
+        <div className="absolute inset-y-0 left-1/2 w-px bg-muted" />
         {recentMs.map((ms, i) => (
           <div
             key={i}
-            className="absolute inset-y-[8px] w-[3px]"
+            className="absolute inset-y-[6px] w-[2px]"
             style={{
               left: `${timingX(ms)}%`,
               background: tickColor(ms),
@@ -66,12 +71,12 @@ export function TimingBar({ recentMs, meanMs }: { recentMs: number[]; meanMs: nu
         ))}
         {meanMs != null && (
           <div
-            className="absolute inset-y-0 -ml-[2px] w-[5px] bg-ink"
+            className="absolute inset-y-0 -ml-[1px] w-[3px] bg-ink"
             style={{ left: `${timingX(meanMs)}%` }}
           />
         )}
       </div>
-      <div className="mt-1 flex justify-between text-[18px] text-muted">
+      <div className="mt-1 flex justify-between text-[0.85em] text-muted">
         <span>Early</span>
         {meanMs != null && <span className="font-bold text-ink">{driftLabel(meanMs)}</span>}
         <span>Late</span>
@@ -108,15 +113,15 @@ function ChartTimeline({ stats, elapsed }: { stats: ChartStats; elapsed: number 
   const progress = Math.max(0, Math.min(1, elapsed / Math.max(0.001, stats.lengthSeconds)));
   const stream = nextStream(stats, elapsed);
   return (
-    <div className="relative h-full w-[60px] bg-base/85">
+    <div className="relative h-full w-[36px] bg-base/80">
       <TimelineBars stats={stats} />
       <div
-        className="absolute -inset-x-[6px] h-[4px] bg-ink"
+        className="absolute -inset-x-[4px] h-[3px] bg-ink"
         style={{ top: `${progress * 100}%` }}
       />
       {stream != null && (
         <div
-          className="absolute left-[72px] -mt-[18px] bg-warn px-3 py-1 text-[20px] font-bold whitespace-nowrap text-void"
+          className="absolute left-[46px] -mt-[13px] rounded-[3px] bg-base/85 px-2 text-[18px] leading-[28px] font-semibold whitespace-nowrap text-warn"
           style={{ top: `${Math.min(92, progress * 100)}%` }}
         >
           Stream in {Math.ceil(stream)}
@@ -164,8 +169,9 @@ export function PlayHud({
   const fieldLeft = m.fieldLeft / m.k;
   const fieldRight = m.fieldRight / m.k;
   const stageW = viewport.w / m.k;
-  const columnLeft = Math.min(fieldRight + (full ? 250 : 60), stageW - 380);
-  const columnWidth = Math.min(440, stageW - columnLeft - 30);
+  const size = HUD_SIZE[useSettings().settings.uiSize];
+  const columnLeft = Math.min(fieldRight + (full ? 220 : 60), stageW - 340 * size);
+  const columnWidth = Math.min(340 * size, stageW - columnLeft - 30);
 
   const percent = (t.score?.percent ?? 0) * 100;
   const delta = t.score && pbPercent !== null ? percent - pbPercent * 100 : null;
@@ -192,7 +198,7 @@ export function PlayHud({
       {/* Above the life gauge the field draws; reverse has none up here. */}
       {!reverse && (
         <div
-          className={`absolute top-[24px] px-2 text-[18px] font-bold ${danger ? 'bg-[#e01818]' : 'bg-base/85'}`}
+          className={`absolute top-[24px] rounded-[3px] px-2 text-[16px] font-semibold ${danger ? 'bg-[#e01818]' : 'bg-base/85'}`}
           style={{ left: fieldLeft }}
         >
           {danger ? 'Danger' : 'Life'} {Math.round(t.life * 100)}%
@@ -200,26 +206,26 @@ export function PlayHud({
       )}
 
       {full && stats && (
-        <div className="absolute top-[40px] bottom-[118px]" style={{ left: fieldRight + 34 }}>
+        <div className="absolute top-[40px] bottom-[94px]" style={{ left: fieldRight + 34 }}>
           <ChartTimeline stats={stats} elapsed={t.elapsed} />
         </div>
       )}
 
       <div
-        className="absolute top-[40px] flex flex-col gap-6 bg-base/85 p-7"
-        style={{ left: columnLeft, width: columnWidth }}
+        className="absolute top-[36px] flex flex-col gap-4 rounded-[6px] bg-base/85 p-5 text-[18px]"
+        style={{ zoom: size, left: columnLeft / size, width: columnWidth / size }}
       >
         <div>
-          <div className="heavy flex items-baseline justify-between leading-[0.9]">
-            <span className="text-[88px]">
+          <div className="score flex items-baseline justify-between leading-[0.9]">
+            <span className="text-[64px]">
               {percent.toFixed(2)}
-              <span className="text-[44px]">%</span>
+              <span className="text-[32px]">%</span>
             </span>
-            <span className="text-[72px]" style={{ color: gradeColor(t.score?.grade ?? '') }}>
+            <span className="text-[52px]" style={{ color: gradeColor(t.score?.grade ?? '') }}>
               {t.score?.grade}
             </span>
           </div>
-          <div className="mt-3 text-[21px] text-muted">
+          <div className="mt-2 text-muted">
             {pbPercent === null ? (
               'No best on this chart yet'
             ) : delta === null ? (
@@ -239,7 +245,7 @@ export function PlayHud({
         <TimingBar recentMs={t.recentMs} meanMs={t.meanMs} />
 
         {full && (
-          <div className="text-[23px] leading-[1.5]">
+          <div className="leading-[1.5]">
             {TALLY_ORDER.map((tns) => (
               <div key={tns} className="flex justify-between">
                 <span className="font-semibold" style={{ color: A3_JUDGMENT[tns]?.color }}>
@@ -248,7 +254,7 @@ export function PlayHud({
                 <span className="font-bold">{t.counts[tns] ?? 0}</span>
               </div>
             ))}
-            <div className="mt-1 flex justify-between border-t-2 border-line pt-1">
+            <div className="mt-1 flex justify-between border-t border-line pt-1">
               <span className="text-muted">Max combo</span>
               <span className="font-bold">{t.maxCombo}</span>
             </div>
@@ -256,14 +262,15 @@ export function PlayHud({
         )}
       </div>
 
-      <div className="pointer-events-auto absolute inset-x-0 bottom-0 flex h-[78px] items-center gap-6 bg-base px-7 text-[21px] whitespace-nowrap">
-        <div className="absolute inset-x-0 top-0 h-[6px] bg-raised">
+      <div
+        className="pointer-events-auto absolute inset-x-0 bottom-0 flex h-[54px] items-center gap-4 bg-base/95 px-5 text-[17px] whitespace-nowrap"
+        style={{ zoom: size }}
+      >
+        <div className="absolute inset-x-0 top-0 h-[3px] bg-raised">
           <div className="h-full bg-armed" style={{ width: `${progress * 100}%` }} />
         </div>
-        <span className="heavy bg-armed px-3 py-1 text-[23px] leading-none text-void">
-          {DIFF_SLOT_NAMES[difficultySlot(difficulty)]} {chart.meter}
-        </span>
-        <span className="truncate text-[27px] font-bold">
+        <ChartTag slot={difficultySlot(difficulty)} meter={chart.meter} />
+        <span className="truncate text-[20px] font-bold">
           {song.displayFullTitle || 'Untitled'}
         </span>
         <span className="truncate text-muted">{song.artist}</span>
@@ -272,10 +279,13 @@ export function PlayHud({
         <span className="flex-1" />
         {length > 0 && <span className="font-bold">{formatTime(length - t.elapsed)} left</span>}
         <QuitHint />
-        <button onClick={onFullscreen} className="h-[44px] bg-raised px-4 font-bold hover:bg-line">
+        <button
+          onClick={onFullscreen}
+          className="h-[34px] rounded-[4px] border border-line bg-raised px-3 font-semibold hover:border-faint"
+        >
           Fullscreen
         </button>
-        <span className="w-[84px] text-right text-muted">{fps} fps</span>
+        <span className="w-[64px] text-right text-muted">{fps} fps</span>
       </div>
     </div>
   );
@@ -284,8 +294,8 @@ export function PlayHud({
 /** How a pad player leaves a song. */
 export function QuitHint() {
   return (
-    <span className="flex items-center gap-3 text-muted">
-      <span className="rounded-[5px] bg-ink px-2 py-[2px] text-[16px] font-bold text-void">
+    <span className="flex items-center gap-2 text-muted">
+      <span className="rounded-[3px] border border-faint px-[6px] text-[0.8em] font-bold text-ink">
         SELECT
       </span>
       Hold to quit

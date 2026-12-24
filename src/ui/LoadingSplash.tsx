@@ -12,8 +12,16 @@ import type { LeaderboardResponse } from '../net/protocol';
 import { difficultyToString } from '../song/difficulty';
 import type { Song } from '../song/song';
 import type { Steps } from '../song/steps';
-import { DIFF_SLOT_NAMES, difficultySlot } from './difficultyUi';
-import { ChartTally, chartStatsOf, DensityGraph, formatTime, Heading, Screen } from './kit';
+import { difficultySlot } from './difficultyUi';
+import {
+  ChartTally,
+  chartStatsOf,
+  DensityGraph,
+  formatTime,
+  Heading,
+  Screen,
+  ChartTag,
+} from './kit';
 
 /** The active settings; everything after the speed is off its default. */
 function modsInPlay(s: Settings, rate: number): string[] {
@@ -62,61 +70,63 @@ export function LoadingSplash({
   const slot = difficultySlot(difficultyToString(chart.difficulty));
 
   return (
-    <Screen slot={slot} className="z-[2] justify-center gap-10 px-[110px]">
-      <div>
-        <div className="heavy inline-block bg-armed px-4 py-2 text-[30px] leading-none text-void">
-          {DIFF_SLOT_NAMES[slot]} {chart.meter}
-        </div>
-        <div className="heavy mt-5 line-clamp-2 text-[84px] leading-[1.15]">
-          {song.displayFullTitle || 'Untitled'}
-        </div>
-        <div className="flex gap-6 text-[28px] text-muted">
-          <span>{song.artist}</span>
-          {stats && <span>{formatTime(stats.lengthSeconds)}</span>}
-        </div>
-      </div>
-
-      <div className="flex gap-16">
-        <div className="min-w-0 flex-1">
-          <Heading right={stats && `peak ${stats.peakNps.toFixed(1)} notes/s`}>Density</Heading>
-          <div className="mt-2 mb-3">
-            <DensityGraph stats={stats} height={130} />
+    <Screen slot={slot} className="z-[2] items-center justify-center">
+      <div className="flex w-[960px] max-w-[88%] flex-col gap-6">
+        <div>
+          <div className="flex text-[15px]">
+            <ChartTag slot={slot} meter={chart.meter} />
           </div>
-          {stats && <ChartTally stats={stats} />}
+          <div className="mt-3 line-clamp-2 text-[40px] leading-[1.2] font-bold">
+            {song.displayFullTitle || 'Untitled'}
+          </div>
+          <div className="flex gap-4 text-[16px] text-muted">
+            <span>{song.artist}</span>
+            {stats && <span>{formatTime(stats.lengthSeconds)}</span>}
+          </div>
         </div>
-        <div className="w-[380px] text-[21px] text-muted">
-          {best ? 'Score to beat' : 'First time on this chart'}
-          {best && (
-            <div className="heavy text-[60px] leading-[1.1] text-ink">
-              {(best.percent * 100).toFixed(2)}%
-            </div>
-          )}
-          {best && next && (
-            <div>
-              <span className="font-bold text-ink">
-                +{((next.percent - best.percent) * 100).toFixed(2)}
-              </span>{' '}
-              more passes {next.playerName}
-            </div>
-          )}
-        </div>
-      </div>
 
-      <div>
-        <div className="mb-3 flex flex-wrap gap-x-8 text-[23px] font-semibold">
-          {modsInPlay(settings, rate).map((mod, i) => (
-            <span key={mod} className={i > 0 ? 'text-warn' : ''}>
-              {mod}
-            </span>
-          ))}
-          <span className="flex-1" />
-          <span className="text-muted">{status}</span>
+        <div className="flex gap-16">
+          <div className="min-w-0 flex-1">
+            <Heading right={stats && `peak ${stats.peakNps.toFixed(1)} notes/s`}>Density</Heading>
+            <div className="mt-2 mb-3">
+              <DensityGraph stats={stats} height={88} />
+            </div>
+            {stats && <ChartTally stats={stats} />}
+          </div>
+          <div className="w-[220px] text-muted">
+            {best ? 'Score to beat' : 'First time on this chart'}
+            {best && (
+              <div className="score text-[32px] leading-[1.2] text-ink">
+                {(best.percent * 100).toFixed(2)}%
+              </div>
+            )}
+            {best && next && (
+              <div>
+                <span className="font-bold text-ink">
+                  +{((next.percent - best.percent) * 100).toFixed(2)}
+                </span>{' '}
+                more passes {next.playerName}
+              </div>
+            )}
+          </div>
         </div>
-        <div className="h-[10px] bg-raised">
-          <div
-            className="h-full bg-armed transition-[width] duration-300"
-            style={{ width: `${progress * 100}%` }}
-          />
+
+        <div>
+          <div className="mb-3 flex flex-wrap gap-x-4 font-semibold">
+            {modsInPlay(settings, rate).map((mod, i) => (
+              <span key={mod} className={i > 0 ? 'text-warn' : ''}>
+                {mod}
+              </span>
+            ))}
+            <span className="flex-1" />
+            <span className="text-muted">{status}</span>
+          </div>
+          <div className="h-[4px] bg-raised">
+            <div
+              className="h-full bg-armed transition-[width] duration-300"
+              style={{ width: `${progress * 100}%` }}
+            />
+          </div>
         </div>
       </div>
     </Screen>

@@ -24,15 +24,16 @@ npm run build   # strict typecheck + production build
 
 Songs load straight from disk: drop song folders, packs, or whole Songs
 directories on the song list, or manage them under **Song folders** in the
-sidebar. In Chromium browsers every folder is remembered,
+top bar. In Chromium browsers every folder is remembered,
 so the library reloads on the next visit after a single keypress re-grant
 (pick "Allow on every visit" in the prompt to make it fully automatic).
 
 Play with <kbd>←</kbd> <kbd>↓</kbd> <kbd>↑</kbd> <kbd>→</kbd> (or D F J K), or a
 gamepad / dance pad. Every menu works from a pad alone: four arrows, START and
 SELECT. Hold an arrow to scroll, press SELECT on the song list for packs,
-favorites, sorting, letter jumps and settings, and read the bar at the bottom of
-each screen for what the buttons do there.
+favorites, sorting and letter jumps (◀ then ▲ from there reaches settings), and read the bar at the bottom of
+each screen for what the buttons do there. On a TV, set **Settings → Display →
+Interface size** to Large.
 
 ## Rendering
 

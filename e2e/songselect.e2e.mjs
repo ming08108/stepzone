@@ -196,6 +196,10 @@ try {
     ],
   });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // A pad plugged into this machine must not press buttons in the test.
+  await context.addInitScript(() => {
+    navigator.getGamepads = () => [];
+  });
   // This suite is about the library/gameplay loop — skip the first-load name
   // prompt (exercised by the leaderboard suite).
   await context.addInitScript(() => localStorage.setItem('notefield.net.namePrompted.v1', 'true'));
@@ -352,7 +356,47 @@ try {
     `${seen.tops.length} rows, ${new Set(seen.tops).size} positions`,
   );
 
-  // 7. Hygiene: every revoked URL was minted; every blob URL still painted as
+  // 7. A favorite belongs to one song's charts: another song with the same name,
+  //    added later from another folder, must not light up too.
+  const dropSolo = (pack, steps) =>
+    page.evaluate(
+      ([pack, steps]) => {
+        const ssc =
+          `#TITLE:Solo;\n#ARTIST:E2E;\n#BPMS:0.000=150.000;\n#NOTEDATA:;\n` +
+          `#STEPSTYPE:dance-single;\n#DIFFICULTY:Hard;\n#METER:5;\n#NOTES:\n${steps}\n;\n`;
+        const dt = new DataTransfer();
+        const f = new File([ssc], 'song.ssc', { type: 'text/plain' });
+        Object.defineProperty(f, 'webkitRelativePath', { value: `${pack}/Solo/song.ssc` });
+        dt.items.add(f);
+        document
+          .querySelector('#root')
+          .firstElementChild.dispatchEvent(
+            new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }),
+          );
+      },
+      [pack, steps],
+    );
+  const solos = () =>
+    page.$$eval('[data-song-row]', (els) =>
+      els.map((e) => (e.innerText.includes('★') ? 'starred' : 'plain')).join(' '),
+    );
+  await dropSolo('Solo One', '1000\n0001');
+  await waitText(page, 'Solo One');
+  await page.locator('button', { hasText: 'All songs' }).click();
+  await page.locator('input[type=search]').fill('Solo');
+  await page.waitForFunction(() => document.querySelectorAll('[data-song-row]').length === 1);
+  await page.locator('[aria-label="Favorite"]').click();
+  await dropSolo('Solo Two', '0100\n0010');
+  await page.waitForFunction(() => document.querySelectorAll('[data-song-row]').length === 2);
+  const starred = await solos();
+  step(
+    'a favorite stays on one of two same-named songs',
+    starred.split(' ').sort().join() === 'plain,starred',
+    starred,
+  );
+  await page.locator('input[type=search]').fill('');
+
+  // 8. Hygiene: every revoked URL was minted; every blob URL still painted as
   //    art (CSS background-image) must still decode.
   const log = await page.evaluate(() => window.__urlLog);
   step(

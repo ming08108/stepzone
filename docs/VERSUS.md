@@ -48,8 +48,7 @@ POST answer     ──────────────▶  (offer/answer  �
 ## Player flow
 
 **The room is global state** (`src/ui/roomStore.ts`) — it survives every
-screen change. Host from **Multiplayer** on song select (SELECT, then
-up) or **Host a room** on Play options; join from the same panel
+screen change. Host from **Multiplayer** on song select (the top bar) or **Host a room** on Play options; join from the same panel
 by pressing the 6 arrows, or via the invite link. No song is needed to host
 or join.
 

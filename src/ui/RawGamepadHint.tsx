@@ -8,13 +8,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { rawGamepadSupported } from '../input/inputBus';
 import { loadJson, saveJson } from '../app/storage';
-import { Button } from './kit';
+import { Button, useUiZoom } from './kit';
 
 const DISMISS_KEY = 'notefield.rawGamepadHint.dismissed.v1';
 const SUPPORTED = rawGamepadSupported();
 
 export function RawGamepadHint() {
   const [show, setShow] = useState(false);
+  const zoom = useUiZoom();
   const dismissed = useRef(false);
 
   const dismiss = () => {
@@ -53,15 +54,16 @@ export function RawGamepadHint() {
 
   return (
     <div
-      className="fixed top-4 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-5 bg-ink py-3 pr-3 pl-5 font-display text-[17px] text-void"
+      className="fixed bottom-[52px] left-1/2 z-[80] flex -translate-x-1/2 items-center gap-4 rounded-[4px] border border-faint bg-raised py-2 pr-2 pl-4 font-display text-[13px] text-ink"
+      style={{ zoom }}
       role="status"
     >
-      <span className="max-w-[600px]">
+      <span className="max-w-[620px]">
         Your pad can respond faster. Turn on{' '}
         <span className="font-bold">chrome://flags/#gamepad-raw-input-change-event</span> and
         restart the browser.
       </span>
-      <Button className="text-ink" tabIndex={-1} onClick={dismiss}>
+      <Button tabIndex={-1} onClick={dismiss}>
         Got it
       </Button>
     </div>

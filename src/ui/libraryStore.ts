@@ -47,7 +47,8 @@ import {
   supportsFolderPicker,
   type SongSource,
 } from '../io/localFolder';
-import { bpmText, deriveLevels, entryFromCatalog } from './songSelectModel';
+import { loadFavorites, songKey } from '../app/favorites';
+import { bpmText, deriveLevels, entryFromCatalog, songHash } from './songSelectModel';
 
 export interface LoadStatus {
   msg: string;
@@ -60,11 +61,19 @@ export interface LibraryState {
   sources: SongSource[];
   /** Scan/parse progress shown as an overlay, null when idle. */
   loading: LoadStatus | null;
+  /** The remembered folders have been through their first load this session. */
+  restored: boolean;
   /** Bumped whenever pack art changes; read the art itself via packArtUrl(). */
   packArtVersion: number;
 }
 
-let state: LibraryState = { entries: [], sources: [], loading: null, packArtVersion: 0 };
+let state: LibraryState = {
+  entries: [],
+  sources: [],
+  loading: null,
+  restored: false,
+  packArtVersion: 0,
+};
 const listeners = new Set<() => void>();
 
 /** Current snapshot — a stable reference until the next change. */
@@ -330,17 +339,21 @@ export async function addFiles(
       for (const e of tagged) if (e.bannerUrl) URL.revokeObjectURL(e.bannerUrl);
     }
     if (sourceId && !removed) {
+      const favorites = loadFavorites();
       void saveCatalog(
         sourceId,
         tagged.map((e) => {
           const bpm = bpmText(e);
+          const title = e.song.displayFullTitle || e.sourceName;
+          const named = favorites.has(songKey(title, e.song.artist));
           return {
             dir: entryDir(e),
-            title: e.song.displayFullTitle || e.sourceName,
+            title,
             artist: e.song.artist,
             pack: e.pack,
             bpm: bpm.sort > 0 ? bpm.text : undefined,
             levels: deriveLevels(e.song),
+            hash: named ? (songHash(e) ?? undefined) : undefined,
           };
         }),
       );
@@ -395,7 +408,7 @@ export function initLibrary(): void {
   void (async () => {
     const { granted } = await restoreSources();
     for (const g of granted) await loadSource(g.id);
-    setState({ sources: await listSources(), loading: null });
+    setState({ sources: await listSources(), loading: null, restored: true });
   })();
 }
 

@@ -30,8 +30,8 @@ export class ErrorBoundary extends Component<Props, State> {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-5 p-6 text-center text-[20px]">
-        <div className="heavy text-[40px]">Something went wrong</div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-4 text-center text-[16px]">
+        <div className="font-bold text-[27px]">Something went wrong</div>
         <div className="max-w-[80ch] whitespace-pre-wrap text-warn">
           {error.message || String(error)}
         </div>

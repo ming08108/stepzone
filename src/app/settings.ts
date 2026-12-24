@@ -34,18 +34,24 @@ import { DANCER_MODEL_IDS, DEFAULT_DANCER_MODEL } from '../render/dancerModels';
 export type { ScrollMode } from '../game/playOptions';
 export type { Bindings } from '../input/controls';
 
+/** Menu size: small fits more songs, large reads from across a room. */
+export const UI_SIZES = ['small', 'medium', 'large'] as const;
+export type UiSize = (typeof UI_SIZES)[number];
+
 /** Play options plus the persistence-only extras (input binds). */
 export interface Settings extends PlayOptions {
   /** All input binds: keyboard code -> role, gamepad role -> button override. */
   bindings: Bindings;
   /** Which VRM avatar the attract dancer uses (id from DANCER_MODELS). */
   dancerModel: string;
+  uiSize: UiSize;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   ...DEFAULT_PLAY_OPTIONS,
   bindings: defaultBindings(),
   dancerModel: DEFAULT_DANCER_MODEL,
+  uiSize: 'medium',
 };
 
 const STORAGE_KEY = 'notefield.settings.v1';
@@ -142,6 +148,7 @@ function sanitizeSettings(v: unknown): { settings: Settings; migrated: boolean }
       noteSkin: pick(p.noteSkin, NOTE_SKINS, d.noteSkin),
       hudDensity: pick(p.hudDensity, HUD_DENSITIES, d.hudDensity),
       dancerModel: pick(p.dancerModel, DANCER_MODEL_IDS, d.dancerModel),
+      uiSize: pick(p.uiSize, UI_SIZES, d.uiSize),
     },
   };
 }

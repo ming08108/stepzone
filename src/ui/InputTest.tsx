@@ -116,7 +116,7 @@ const EMPTY: Snapshot = { displayHz: 0, displayMs: 0, devices: [] };
 function PhaseChart({ phase }: { phase: number[] }) {
   const peak = Math.max(1, ...phase);
   return (
-    <div className="flex h-[56px] items-end gap-1">
+    <div className="flex h-[39px] items-end gap-1">
       {phase.map((c, i) => (
         <div
           key={i}
@@ -130,9 +130,9 @@ function PhaseChart({ phase }: { phase: number[] }) {
 
 function Tile({ label, value, note }: { label: string; value: string; note: string }) {
   return (
-    <div className="flex-1 bg-panel px-6 py-4">
+    <div className="flex-1 bg-panel px-4 py-4">
       <div className="text-muted">{label}</div>
-      <div className="heavy text-[38px] leading-[1.1]">{value}</div>
+      <div className="font-bold text-[22px] leading-[1.1]">{value}</div>
       <div className="text-muted">{note}</div>
     </div>
   );
@@ -229,7 +229,7 @@ export function InputTest({ onBack }: { onBack: () => void }) {
   return (
     <Screen>
       <TitleBar title="Input test" back="Back to settings" onBack={onBack} />
-      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-14 py-8">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-8 py-5">
         <div className="flex gap-4">
           <Tile label="Display" value={hz} note={`${snap.displayMs.toFixed(1)} ms per frame`} />
           <Tile
@@ -245,7 +245,7 @@ export function InputTest({ onBack }: { onBack: () => void }) {
           />
         </div>
         {!RAW_GAMEPAD_SUPPORTED && rawEvents === 0 && (
-          <p className="max-w-[760px] text-muted">
+          <p className="max-w-[532px] text-muted">
             For faster pad input, turn on{' '}
             <span className="font-bold text-ink">
               chrome://flags/#gamepad-raw-input-change-event
@@ -254,16 +254,16 @@ export function InputTest({ onBack }: { onBack: () => void }) {
           </p>
         )}
 
-        <div className="flex min-h-0 flex-1 gap-10">
+        <div className="flex min-h-0 flex-1 gap-6">
           <div className="flex flex-1 flex-col gap-4">
             <Heading>How often each device reports</Heading>
             {snap.devices.length === 0 && (
               <p className="text-muted">Mash some keys or buttons to measure a device.</p>
             )}
             {snap.devices.map((d) => (
-              <div key={d.key} className="bg-panel px-6 py-4">
+              <div key={d.key} className="bg-panel px-4 py-4">
                 <div className="truncate text-muted">{d.label}</div>
-                <div className="heavy text-[34px] leading-[1.2]">
+                <div className="font-bold text-[20px] leading-[1.2]">
                   {!d.hasTimestamp
                     ? 'This device sends no timestamps'
                     : d.samples >= MIN_TS && d.conf >= 0.6
@@ -274,11 +274,11 @@ export function InputTest({ onBack }: { onBack: () => void }) {
               </div>
             ))}
           </div>
-          <div className="w-[520px]">
+          <div className="w-[364px]">
             <Heading right="since the last one">Presses</Heading>
             {taps.map((tap) => (
-              <div key={tap.seq} className="flex border-b-2 border-raised py-1.5 text-[20px]">
-                <span className="w-[130px] font-bold">{tap.role}</span>
+              <div key={tap.seq} className="flex border-b border-raised py-1.5 text-[14px]">
+                <span className="w-[91px] font-bold">{tap.role}</span>
                 <span className="flex-1 text-muted">{tap.device}</span>
                 <span>{tap.dt == null ? '' : `${tap.dt.toFixed(1)} ms`}</span>
               </div>

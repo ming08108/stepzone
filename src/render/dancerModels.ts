@@ -10,11 +10,11 @@ export interface DancerModelDef {
 }
 
 export const DANCER_MODELS: readonly DancerModelDef[] = [
-  { id: 'miku', label: 'MIKU', url: '/models/Miku4.vrm' },
-  { id: 'ps1', label: 'PS1 MIKU', url: '/models/PS1Miku.vrm' },
-  { id: 'suit', label: 'SUIT', url: '/models/AvatarSample_A.vrm' },
-  { id: 'goth', label: 'GOTH', url: '/models/AvatarSample_B.vrm' },
-  { id: 'coat', label: 'COAT', url: '/models/AvatarSample_C.vrm' },
+  { id: 'miku', label: 'Miku', url: '/models/Miku4.vrm' },
+  { id: 'ps1', label: 'PS1 Miku', url: '/models/PS1Miku.vrm' },
+  { id: 'suit', label: 'Suit', url: '/models/AvatarSample_A.vrm' },
+  { id: 'goth', label: 'Goth', url: '/models/AvatarSample_B.vrm' },
+  { id: 'coat', label: 'Coat', url: '/models/AvatarSample_C.vrm' },
 ];
 
 export const DANCER_MODEL_IDS: readonly string[] = DANCER_MODELS.map((m) => m.id);

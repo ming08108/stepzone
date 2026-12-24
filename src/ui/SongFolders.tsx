@@ -18,9 +18,9 @@ export function Dialog({ label, children }: { label: string; children: ReactNode
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="flex max-h-[88%] w-[820px] flex-col gap-4 overflow-y-auto bg-panel p-8"
+        className="flex max-h-[88%] w-[574px] flex-col gap-4 overflow-y-auto bg-panel p-5"
       >
-        <div className="heavy text-[34px] leading-none">{label}</div>
+        <div className="font-bold text-[20px] leading-none">{label}</div>
         {children}
       </div>
     </div>
@@ -53,11 +53,11 @@ export function SongFolders({
   return (
     <Dialog label="Song folders">
       {error && (
-        <div role="alert" className="text-[19px] text-warn">
+        <div role="alert" className="text-[14px] text-warn">
           {error}
         </div>
       )}
-      <div className="text-[19px] text-muted">
+      <div className="text-[14px] text-muted">
         {library.loading?.msg ??
           'Add your Songs folder or a single pack. You can also drop one anywhere on the song list.'}
       </div>
@@ -66,8 +66,8 @@ export function SongFolders({
         return (
           <div key={s.id} className="flex items-center gap-3 bg-raised/50 py-2 pr-2 pl-4">
             <div className={`min-w-0 flex-1 ${s.enabled ? '' : 'opacity-50'}`}>
-              <div className="truncate text-[21px] font-bold">{s.name}</div>
-              <div className="text-[17px] text-muted">
+              <div className="truncate text-[15px] font-bold">{s.name}</div>
+              <div className="text-[13px] text-muted">
                 {!s.enabled
                   ? 'Hidden'
                   : s.permission === 'prompt'
@@ -104,7 +104,7 @@ export function SongFolders({
           Done
         </Button>
       </div>
-      <div className="text-[17px] text-muted">
+      <div className="text-[13px] text-muted">
         Adding a folder needs a mouse or keyboard; browsers don’t allow it from a pad.
       </div>
     </Dialog>

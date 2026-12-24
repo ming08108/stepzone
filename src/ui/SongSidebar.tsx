@@ -1,10 +1,9 @@
 /**
- * The sidebar: everything that isn't a song, in one ▲▼ column. Options sit
- * above the collections, so a pad player reaches sort, favourites, multiplayer
- * and settings the same way they reach a pack.
+ * The sidebar: how the table is sorted and filtered, then what it shows — your
+ * lists and your packs. One ▲▼ column for the pad.
  */
 import { useEffect, useRef, type ReactNode } from 'react';
-import { PLATE, ValueRow } from './kit';
+import { ValueRow } from './kit';
 import { artGradient, collectionLabel, type CollectionRow } from './songSelectUi';
 
 export interface OptionRow {
@@ -47,8 +46,42 @@ export function SongSidebar({
     cursorRef.current?.scrollIntoView({ block: 'nearest' });
   }, [cursor, focused]);
 
+  const heading = (text: string) => (
+    <div className="px-4 pt-4 pb-1 text-[12px] font-semibold text-muted">{text}</div>
+  );
+  const smart = collections.filter((c) => c.collection.kind !== 'pack');
+  const packs = collections.filter((c) => c.collection.kind === 'pack');
+  const list = (rows: readonly CollectionRow[]) =>
+    rows.map((row) => {
+      const on = focused && row.id === cursor;
+      const showing = row.id === active;
+      const { collection } = row;
+      const art = collection.kind === 'pack' ? packArt(collection.pack) : undefined;
+      return (
+        <button
+          key={row.id}
+          tabIndex={-1}
+          ref={row.id === cursor ? cursorRef : undefined}
+          onClick={() => onCollection(row)}
+          className={`flex h-[32px] w-full flex-none items-center gap-2 px-4 text-left ${
+            on ? 'cursor-row' : showing ? 'bg-raised' : 'hover:bg-raised/60'
+          } ${on || showing ? '' : 'text-muted'}`}
+        >
+          {collection.kind === 'pack' && (
+            <span
+              className="h-[18px] w-[34px] flex-none rounded-[2px] bg-cover bg-center"
+              style={{ backgroundImage: art ? `url(${art})` : artGradient(collection.pack) }}
+            />
+          )}
+          <span className="min-w-0 flex-1 truncate">{collectionLabel(collection)}</span>
+          <span className="text-[13px] text-muted">{row.count.toLocaleString()}</span>
+        </button>
+      );
+    });
+
   return (
-    <div className="flex w-[330px] flex-none flex-col overflow-y-auto bg-panel py-3 [scrollbar-width:none]">
+    <div className="flex w-[232px] flex-none flex-col overflow-y-auto border-r border-line bg-panel pb-3 [scrollbar-width:none]">
+      {heading('Sort and filter')}
       {options.map((row) => (
         <ValueRow
           key={row.id}
@@ -62,39 +95,10 @@ export function SongSidebar({
           onActivate={() => onOption(row)}
         />
       ))}
-      <div className="mt-3 flex flex-col border-t-2 border-line pt-3">
-        {collections.map((row) => {
-          const on = focused && row.id === cursor;
-          const { collection } = row;
-          const art = collection.kind === 'pack' ? packArt(collection.pack) : undefined;
-          return (
-            <button
-              key={row.id}
-              tabIndex={-1}
-              ref={row.id === cursor ? cursorRef : undefined}
-              onClick={() => onCollection(row)}
-              className={`flex h-[46px] flex-none items-center gap-3 px-4 text-left text-[19px] ${
-                on
-                  ? `${PLATE} font-bold`
-                  : row.id === active
-                    ? 'bg-raised font-bold'
-                    : 'hover:bg-raised'
-              }`}
-            >
-              {collection.kind === 'pack' && (
-                <span
-                  className="h-[28px] w-[52px] flex-none bg-cover bg-center"
-                  style={{
-                    backgroundImage: art ? `url(${art})` : artGradient(collection.pack),
-                  }}
-                />
-              )}
-              <span className="min-w-0 flex-1 truncate">{collectionLabel(collection)}</span>
-              <span className={on ? '' : 'text-muted'}>{row.count.toLocaleString()}</span>
-            </button>
-          );
-        })}
-      </div>
+      {heading('Lists')}
+      {list(smart)}
+      {packs.length > 0 && heading('Packs')}
+      {list(packs)}
     </div>
   );
 }

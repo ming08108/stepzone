@@ -32,7 +32,7 @@ const COLUMNS = ['', 'FPS', 'Frame p95', 'Missed', 'GPU', 'GPU p95', 'CPU', 'Hea
 function ResultsTable({ result }: { result: BenchResult }) {
   const refreshMs = 1000 / result.refreshHz;
   return (
-    <table className="w-full text-[18px]">
+    <table className="w-full text-[14px]">
       <thead>
         <tr className="text-right text-muted">
           {COLUMNS.map((c) => (
@@ -44,7 +44,7 @@ function ResultsTable({ result }: { result: BenchResult }) {
       </thead>
       <tbody>
         {result.scenarios.map((s) => (
-          <tr key={s.id} className="border-t-2 border-line text-right">
+          <tr key={s.id} className="border-t border-line text-right">
             <td className="px-2 py-1.5 text-left">
               {s.label}
               {s.skipped && <span className="text-warn"> (skipped: {s.skipped})</span>}
@@ -146,12 +146,12 @@ export function Benchmark({ onBack }: { onBack: () => void }) {
 
       {phase === 'running' ? (
         // Opaque and a fixed size, so updating the text never repaints the field.
-        <div className="fixed top-4 right-4 w-[300px] bg-panel p-5 font-display text-[18px] text-ink">
+        <div className="fixed top-4 right-4 w-[210px] bg-panel p-4 font-display text-[14px] text-ink">
           <div className="text-muted">
             Test {(progress?.scenarioIndex ?? 0) + 1} of {progress?.scenarioCount ?? '–'}
           </div>
           <div className="truncate font-bold">{progress?.label ?? 'Getting ready'}</div>
-          <div className="heavy text-[30px]">{fmt(progress?.liveFps ?? 0, 0)} fps</div>
+          <div className="font-bold text-[19px]">{fmt(progress?.liveFps ?? 0, 0)} fps</div>
           <Button
             className="mt-3 w-full"
             onClick={() => {
@@ -164,15 +164,15 @@ export function Benchmark({ onBack }: { onBack: () => void }) {
         </div>
       ) : (
         <Screen className="items-center justify-center">
-          <div className="flex max-h-full w-[1080px] flex-col gap-5 overflow-y-auto bg-panel p-10">
-            <div className="heavy text-[38px] leading-none">Performance test</div>
+          <div className="flex max-h-full w-[756px] flex-col gap-4 overflow-y-auto bg-panel p-6">
+            <div className="font-bold text-[22px] leading-none">Performance test</div>
             {phase === 'idle' && (
-              <p className="max-w-[640px] text-[20px] text-muted">
+              <p className="max-w-[448px] text-[14px] text-muted">
                 Plays a few very busy charts full screen and measures how smoothly this device draws
                 them. Takes about 40 seconds.
               </p>
             )}
-            {phase === 'error' && <p className="text-[20px] text-warn">The test failed: {error}</p>}
+            {phase === 'error' && <p className="text-[14px] text-warn">The test failed: {error}</p>}
             {phase === 'done' && result && (
               <>
                 <div className="text-muted">

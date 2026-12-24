@@ -9,6 +9,8 @@ import { subscribeMenuControls } from '../input/menuControls';
  *
  * `data-nav-start` marks where focus begins. A `data-nav-group` is a column of
  * its own: ▲▼ stay on their side of it, and ◀▶ into it land on its nav-start.
+ * A `data-nav-bar` is a row of its own: ◀▶ stay on their side of it. Moving into
+ * a radio group lands on the option that is chosen.
  */
 
 const FOCUSABLE =
@@ -75,10 +77,8 @@ function moveFocus(dir: Direction): void {
   const items = visibleFocusables();
   if (!active || !items.includes(active)) return focus(items[0]);
   const groupOf = (el: HTMLElement) => el.closest('[data-nav-group]');
-  const vertical = dir === 'up' || dir === 'down';
-  const others = items.filter(
-    (el) => el !== active && !(vertical && groupOf(el) !== groupOf(active)),
-  );
+  const zone = dir === 'up' || dir === 'down' ? '[data-nav-group]' : '[data-nav-bar]';
+  const others = items.filter((el) => el !== active && el.closest(zone) === active.closest(zone));
   const i = nearestInDirection(
     active.getBoundingClientRect(),
     others.map((el) => el.getBoundingClientRect()),
@@ -88,7 +88,12 @@ function moveFocus(dir: Direction): void {
   const group = groupOf(others[i]);
   const entry =
     group !== groupOf(active) ? group?.querySelector<HTMLElement>('[data-nav-start]') : null;
-  focus(entry ?? others[i]);
+  const radios = others[i].closest('[role=radiogroup]');
+  const chosen =
+    radios && !radios.contains(active)
+      ? radios.querySelector<HTMLElement>('[aria-checked=true]')
+      : null;
+  focus(entry ?? chosen ?? others[i]);
 }
 
 /** Nudge a focused <input type=range> from the pad (native arrows only work for

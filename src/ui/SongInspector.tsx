@@ -17,18 +17,22 @@ import {
   Heading,
   useChartStats,
 } from './kit';
+import { gradeColor } from './grades';
+import { SKIN_NAMES, speedLabel } from './playOptionsUi';
 import { useSettings } from './SettingsContext';
 import type { SongVM } from './songSelectModel';
 import { artGradient } from './songSelectUi';
 import { useLeaderboard } from './useLeaderboard';
 
-const RANKS_SHOWN = 4;
+const RANKS_SHOWN = 8;
 
 export function SongInspector({
   vm,
   slot,
   scores,
   startLabel,
+  fav,
+  onFavorite,
   onPickSlot,
   onStart,
 }: {
@@ -38,6 +42,8 @@ export function SongInspector({
   scores: Record<string, ChartScore>;
   /** Replaces "Start" when START means something else (a room guest). */
   startLabel?: string;
+  fav: boolean;
+  onFavorite: () => void;
   onPickSlot: (slot: number) => void;
   onStart: () => void;
 }) {
@@ -68,22 +74,33 @@ export function SongInspector({
   const art = entry?.bannerUrl;
 
   return (
-    <div className="flex w-[430px] flex-none flex-col bg-panel">
+    <div className="flex w-[340px] flex-none flex-col border-l border-line bg-panel">
       <div
-        className="h-[150px] flex-none bg-cover bg-center"
+        className="h-[106px] flex-none bg-cover bg-center"
         style={{ backgroundImage: art ? `url(${art})` : artGradient(vm?.title ?? '') }}
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-hidden px-6 pt-4 pb-5">
-        <div>
-          <div className="heavy line-clamp-2 text-[32px] leading-[1.08]">
-            {vm?.title ?? 'No song selected'}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-4 pt-3 pb-4">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="line-clamp-2 text-[19px] leading-[1.2] font-bold">
+              {vm?.title ?? 'No song selected'}
+            </div>
+            <div className="truncate text-muted">{vm?.artist}</div>
+            <div className="flex gap-3 truncate text-[13px] text-muted">
+              {vm?.bpm && <span>{vm.bpm} BPM</span>}
+              {stats && <span>{formatTime(stats.lengthSeconds)}</span>}
+              {vm?.pack && <span className="truncate">{vm.pack}</span>}
+            </div>
           </div>
-          <div className="truncate text-[19px] text-muted">{vm?.artist}</div>
-          <div className="flex gap-4 truncate text-[17px] text-muted">
-            {vm?.bpm && <span>{vm.bpm} BPM</span>}
-            {stats && <span>{formatTime(stats.lengthSeconds)}</span>}
-            {vm?.pack && <span className="truncate">{vm.pack}</span>}
-          </div>
+          <button
+            tabIndex={-1}
+            disabled={!vm}
+            aria-label={fav ? 'Remove favorite' : 'Favorite'}
+            onClick={onFavorite}
+            className={`px-1 text-[18px] leading-none ${fav ? 'text-warn' : 'text-faint hover:text-ink'}`}
+          >
+            {fav ? '★' : '☆'}
+          </button>
         </div>
 
         <DifficultyLadder
@@ -98,42 +115,69 @@ export function SongInspector({
           <Heading right={stats ? `peak ${stats.peakNps.toFixed(1)} notes/s` : undefined}>
             Density
           </Heading>
-          <DensityGraph stats={stats} />
+          <div className="mt-1">
+            <DensityGraph stats={stats} />
+          </div>
           {stats && (
-            <div className="mt-2">
+            <div className="mt-1">
               <ChartTally stats={stats} />
             </div>
           )}
         </div>
 
-        {ranks.length > 1 && typeof board !== 'string' && (
-          <div className="min-h-0 overflow-hidden">
-            <Heading right={`${board.total} ${board.total === 1 ? 'player' : 'players'}`}>
-              Ranks
-            </Heading>
-            {ranks.map((r) => (
-              <div
-                key={r.playerId}
-                className={`flex gap-3 text-[18px] leading-[1.5] ${r.playerId === me ? 'font-bold text-armed' : ''}`}
-              >
-                <span className="w-[34px]">#{r.rank}</span>
-                <span className="min-w-0 flex-1 truncate">{r.playerName}</span>
-                <span className="font-bold">{(r.percent * 100).toFixed(2)}%</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="min-h-0 overflow-hidden">
+          <Heading
+            right={
+              typeof board !== 'string' && board.total > 0
+                ? `${board.total} ${board.total === 1 ? 'player' : 'players'}`
+                : undefined
+            }
+          >
+            Ranks
+          </Heading>
+          {ranks.length === 0 && (
+            <div className="text-[13px] text-muted">
+              {board === 'offline' ? 'Offline' : board === 'loading' ? '' : 'No scores yet'}
+            </div>
+          )}
+          {ranks.map((r) => (
+            <div
+              key={r.playerId}
+              className={`flex gap-2 leading-[1.6] ${r.playerId === me ? 'font-bold text-armed' : ''}`}
+            >
+              <span className="w-[28px] text-muted">#{r.rank}</span>
+              <span className="min-w-0 flex-1 truncate">{r.playerName}</span>
+              <span className="w-[32px]" style={{ color: gradeColor(r.grade) }}>
+                {r.grade}
+              </span>
+              <span className="font-semibold">{(r.percent * 100).toFixed(2)}%</span>
+            </div>
+          ))}
+        </div>
       </div>
-      <Button
-        primary
-        tabIndex={-1}
-        onClick={onStart}
-        disabled={level == null}
-        className="mx-6 mb-6 h-[64px]! text-[27px]!"
-      >
-        {startLabel ??
-          (level == null ? 'No chart to play' : `Start ${DIFF_SLOT_NAMES[slot]} ${level}`)}
-      </Button>
+      <div className="flex-none border-t border-line p-4">
+        <div className="mb-3 flex justify-between text-[13px] text-muted">
+          {[
+            ['Speed', speedLabel(settings)],
+            ['Rate', `${settings.musicRate.toFixed(2)}×`],
+            ['Skin', SKIN_NAMES[settings.noteSkin]],
+          ].map(([name, value]) => (
+            <span key={name}>
+              {name} <span className="font-semibold text-ink">{value}</span>
+            </span>
+          ))}
+        </div>
+        <Button
+          primary
+          tabIndex={-1}
+          onClick={onStart}
+          disabled={level == null}
+          className="h-[36px]! w-full text-[15px]"
+        >
+          {startLabel ??
+            (level == null ? 'No chart to play' : `Start ${DIFF_SLOT_NAMES[slot]} ${level}`)}
+        </Button>
+      </div>
     </div>
   );
 }

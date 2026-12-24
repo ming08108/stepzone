@@ -33,7 +33,7 @@ import { shouldPromptForName } from '../net/identity';
 import { isRoomCode } from '../net/versus';
 import { buildChartSeed, type ChartSeed } from './devSeed';
 import { bestChartsPerSlot, nearestSlot, stepSlot } from './difficultyUi';
-import { Button, Logo, Screen } from './kit';
+import { Button, Screen } from './kit';
 import { KeyLegend, type LegendActions } from './KeyLegend';
 import {
   addDropped,
@@ -54,7 +54,7 @@ import type { PlayRequest } from './playRequest';
 import { announceBrowsing, roomBrowsing, roomState, subscribeRoom, suggestSong } from './roomStore';
 import { SongFolders } from './SongFolders';
 import { SongInspector } from './SongInspector';
-import { ROW_H, SongRow } from './SongRow';
+import { ROW_H, SongRow, SongTableHeader } from './SongRow';
 import {
   buildBestsByMeter,
   buildBestsBySong,
@@ -63,6 +63,7 @@ import {
   jumpSection,
   sectionOf,
   SORTS,
+  pinnedFavorites,
   toggledFavorites,
   toSongVMs,
   virtualWindow,
@@ -78,6 +79,7 @@ import {
   type CollectionRow,
 } from './songSelectUi';
 import { SongSidebar, type OptionRow } from './SongSidebar';
+import { TABS, TopBar, type Tab } from './TopBar';
 import { useGamepadKeys } from './useGamepadKeys';
 
 /** Let the cursor rest this long before reading a song's folder. */
@@ -123,9 +125,11 @@ interface View {
    *  the song leaves the list. */
   sel: { uid: string | null; index: number };
   /** Who owns the pad. */
-  pane: 'list' | 'side';
+  pane: 'list' | 'side' | 'top';
   /** Sidebar cursor (row id). */
   side: string;
+  /** Top bar cursor. */
+  tab: Tab;
 }
 
 const TOP = { uid: null, index: 0 };
@@ -139,19 +143,23 @@ let savedView: View = {
   sel: TOP,
   pane: 'list',
   side: 'all',
+  tab: 'settings',
 };
 /** Where you were in each collection, so browsing packs doesn't lose your place. */
 const savedSel = new Map<string, View['sel']>();
 
 export function SongSelect({
+  open,
   onPlay,
   onOptions,
 }: {
+  /** Arrive with this tab's panel open (picked from another screen). */
+  open?: Tab;
   onPlay: (r: PlayRequest) => void;
   onOptions: () => void;
 }) {
   const library = useSyncExternalStore(subscribeLibrary, libraryState);
-  const { entries, sources, loading } = library;
+  const { entries, sources, loading, restored } = library;
   const vsRoom = useSyncExternalStore(subscribeRoom, roomState);
   const room = vsRoom.k === 'in-room' ? vsRoom.room : null;
   const isGuest = room !== null && !room.isHost;
@@ -165,7 +173,7 @@ export function SongSelect({
   const [favs, setFavs] = useState(loadFavorites);
   const [dragging, setDragging] = useState(false);
   const [folderError, setFolderError] = useState('');
-  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(open === 'folders');
   const [suggested, setSuggested] = useState<string | null>(null);
   /** The section just jumped to, shown large for a moment. */
   const [jumpedTo, setJumpedTo] = useState<string | null>(null);
@@ -173,7 +181,7 @@ export function SongSelect({
   // Summoned: idle, the bar shows Host / Join; otherwise START and SELECT act
   // on the room instead of the songs.
   const [partyOpen, setPartyOpen] = useState(
-    () => joinCode !== undefined && roomState().k === 'idle',
+    () => open === 'party' || (joinCode !== undefined && roomState().k === 'idle'),
   );
   const [namePromptOpen, setNamePromptOpen] = useState(
     () => shouldPromptForName() && joinCode === undefined,
@@ -213,6 +221,16 @@ export function SongSelect({
     () => toSongVMs(entries, records.bySong, records.plays, records.byMeter),
     [entries, records],
   );
+  // Wait for every folder: until then a favorite saved by name alone could be
+  // tied to the wrong one of two songs.
+  const settled =
+    restored && !loading && !sources.some((s) => s.enabled && s.permission !== 'granted');
+  useEffect(() => {
+    const next = settled ? pinnedFavorites(songs, favs) : favs;
+    if (next === favs) return;
+    saveFavorites(next);
+    setFavs(next);
+  }, [settled, songs, favs]);
   const topLevel = useMemo(
     () => songs.reduce((m, s) => Math.max(m, ...s.levels.map((l) => l ?? 0)), 20),
     [songs],
@@ -395,38 +413,23 @@ export function SongSelect({
     setFoldersOpen(true);
   };
 
+  const fav = song !== null && isFavorite(song, favs);
   const options: OptionRow[] = [
-    { id: 'settings', label: 'Settings', activate: onOptions, verb: 'Open settings' },
     {
-      id: 'folders',
-      label: 'Song folders',
-      value: sources.length || undefined,
-      activate: () => openFolders(),
-      verb: 'Open song folders',
+      id: 'sort',
+      label: 'Sort by',
+      value: SORT_LABELS[sort],
+      adjust: (dir) =>
+        update({ sort: SORTS[(SORTS.indexOf(sort) + dir + SORTS.length) % SORTS.length] }),
     },
     {
-      id: 'party',
-      label: 'Multiplayer',
-      value: room ? 'In a room' : undefined,
-      activate: () => setPartyOpen(true),
-      verb: 'Open multiplayer',
-    },
-    {
-      id: 'random',
-      label: 'Random song',
-      activate: () => {
-        const step = 1 + Math.floor(Math.random() * (shown.length - 1));
-        if (shown.length > 1) select((sel + step) % shown.length, { pane: 'list' });
-      },
-      verb: 'Pick one',
-    },
-    {
-      id: 'jump',
-      label: sort === 'title' || sort === 'artist' ? 'Jump to letter' : 'Jump to',
-      value: song ? sectionOf(song, sort, slot) : '–',
-      adjust: jump,
-      activate: () => update({ pane: 'list' }),
-      verb: 'Go to songs',
+      id: 'minlv',
+      label: 'Lowest level',
+      value: minLv,
+      changed: minLv > 1,
+      adjust: (dir) => update({ minLv: Math.max(1, Math.min(levelCap, minLv + dir)) }),
+      activate: () => update({ minLv: 1 }),
+      verb: 'Remove limit',
     },
     {
       id: 'maxlv',
@@ -441,29 +444,37 @@ export function SongSelect({
       verb: 'Remove limit',
     },
     {
-      id: 'minlv',
-      label: 'Lowest level',
-      value: minLv,
-      changed: minLv > 1,
-      adjust: (dir) => update({ minLv: Math.max(1, Math.min(levelCap, minLv + dir)) }),
-      activate: () => update({ minLv: 1 }),
-      verb: 'Remove limit',
+      id: 'jump',
+      label: sort === 'title' || sort === 'artist' ? 'Jump to letter' : 'Jump to',
+      value: song ? sectionOf(song, sort, slot) : '–',
+      adjust: jump,
+      activate: () => update({ pane: 'list' }),
+      verb: 'Go to songs',
     },
     {
-      id: 'sort',
-      label: 'Sort by',
-      value: SORT_LABELS[sort],
-      adjust: (dir) =>
-        update({ sort: SORTS[(SORTS.indexOf(sort) + dir + SORTS.length) % SORTS.length] }),
+      id: 'random',
+      label: 'Random song',
+      activate: () => {
+        const step = 1 + Math.floor(Math.random() * (shown.length - 1));
+        if (shown.length > 1) select((sel + step) % shown.length, { pane: 'list' });
+      },
+      verb: 'Pick one',
     },
     {
       id: 'favorite',
-      label: song && isFavorite(song, favs) ? '★ Remove favorite' : '☆ Favorite this song',
+      label: fav ? 'Remove favorite' : 'Favorite this song',
       disabled: !song,
       activate: toggleFavorite,
       verb: 'Toggle favorite',
     },
   ];
+
+  const openTab = (tab: Tab) => {
+    update({ pane: 'list', tab });
+    if (tab === 'party') setPartyOpen(true);
+    else if (tab === 'folders') openFolders();
+    else if (tab === 'settings') onOptions();
+  };
 
   const runOption = (row: OptionRow) => (row.activate ?? (() => row.adjust?.(1)))();
 
@@ -474,10 +485,11 @@ export function SongSelect({
 
   const moveSide = (dir: 1 | -1, repeat: boolean) => {
     const n = sideIds.length;
-    let i = sideIds.indexOf(view.side) + dir;
+    const i = sideIds.indexOf(view.side) + dir;
+    // The menu bar sits between the last row and the first.
     if (i < 0 || i >= n) {
-      if (repeat) return;
-      i = (i + n) % n;
+      if (!repeat) update({ pane: 'top', tab: 'settings' });
+      return;
     }
     const target = collections.find((c) => c.id === sideIds[i]);
     if (target) showCollection(target);
@@ -518,6 +530,18 @@ export function SongSelect({
     }
     const listOwns = pane === 'list';
     const role = menuRole(e);
+    if (pane === 'top' && role) {
+      e.preventDefault();
+      const i = TABS.findIndex(([id]) => id === view.tab);
+      if (role === 'left' || role === 'right') {
+        const next = TABS[i + (role === 'right' ? 1 : -1)];
+        if (next) update({ tab: next[0] });
+      } else if (e.repeat) return;
+      else if (role === 'confirm') openTab(view.tab);
+      else if (role === 'down') update({ pane: 'side', side: options[0].id });
+      else if (role === 'back') update({ pane: 'list' });
+      return;
+    }
     switch (role) {
       case 'up':
       case 'down':
@@ -529,7 +553,7 @@ export function SongSelect({
         if (listOwns) {
           if (song) update({ diff: stepSlot(song.levels, slot, dir) });
         } else if (sideRow) sideRow.adjust?.(dir);
-        else if (!e.repeat) update(dir > 0 ? { pane: 'list' } : { side: 'favorite' });
+        else if (!e.repeat) update(dir > 0 ? { pane: 'list' } : { side: options[0].id });
         break;
       }
       case 'confirm':
@@ -540,7 +564,7 @@ export function SongSelect({
         break;
       case 'back':
         if (e.repeat) break;
-        // Open on the collection you're in, one step from the options above it.
+        // Open on the collection you're in; the filters and the top bar are above.
         update(listOwns ? { pane: 'side', side: collectionId(collection) } : { pane: 'list' });
         break;
       default:
@@ -608,19 +632,26 @@ export function SongSelect({
   const filtersActive = search !== '' || minLv > 1 || levelCap < topLevel;
 
   const legend: LegendActions =
-    pane === 'side'
+    pane === 'top'
       ? {
-          updown: 'Move',
-          leftright: sideRow ? sideRow.adjust && 'Change' : 'Options / Songs',
-          start: sideRow ? (sideRow.verb ?? 'Change') : 'Show songs',
+          updown: 'Down to the sidebar',
+          leftright: 'Move',
+          start: `Open ${TABS.find(([id]) => id === view.tab)?.[1].toLowerCase()}`,
           select: 'Back to songs',
         }
-      : {
-          updown: 'Song',
-          leftright: 'Difficulty',
-          start: isGuest ? 'Suggest to host' : 'Play',
-          select: 'Packs and options',
-        };
+      : pane === 'side'
+        ? {
+            updown: 'Move, menu bar at the top',
+            leftright: sideRow ? sideRow.adjust && 'Change' : 'Filters or songs',
+            start: sideRow ? (sideRow.verb ?? 'Change') : 'Show songs',
+            select: 'Back to songs',
+          }
+        : {
+            updown: 'Song',
+            leftright: 'Difficulty',
+            start: isGuest ? 'Suggest to host' : 'Play',
+            select: 'Packs, sort, settings',
+          };
 
   let note: string | undefined;
   if (isGuest) {
@@ -647,31 +678,24 @@ export function SongSelect({
         );
       }}
     >
-      <div className="flex h-[76px] flex-none items-center bg-panel">
-        <div className="w-[330px] px-6">
-          <Logo />
-        </div>
+      <TopBar
+        at="songs"
+        cursor={pane === 'top' ? view.tab : null}
+        badge={room ? { party: 'in a room' } : undefined}
+        onPick={openTab}
+      >
         <input
           ref={searchRef}
           type="search"
           value={search}
           onChange={(e) => update({ search: e.target.value, sel: TOP })}
           placeholder={`Search ${songs.length.toLocaleString()} songs, artists and packs`}
-          className="ml-6 h-[48px] w-[560px] bg-raised px-4 text-[20px] outline-none placeholder:text-muted focus:bg-line"
+          className="h-[32px] w-[308px] rounded-[4px] border border-line bg-base px-3 outline-none placeholder:text-faint focus:border-faint"
         />
-        <span className="flex-1" />
-        {filtersActive && (
-          <Button className="mr-6" onClick={() => update(NO_FILTERS)}>
-            Clear filters
-          </Button>
-        )}
-      </div>
+      </TopBar>
 
       {locked.length > 0 && (
-        <button
-          onClick={restore}
-          className="h-[52px] flex-none bg-warn text-[20px] font-bold text-void"
-        >
+        <button onClick={restore} className="h-[36px] flex-none bg-warn font-bold text-void">
           Reload {locked.join(', ')}: click here or press any key, then allow access
         </button>
       )}
@@ -704,13 +728,30 @@ export function SongSelect({
           onCollection={(row) => showCollection(row, { pane: 'side' })}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex h-[66px] flex-none items-center gap-4 px-6">
-            <span className="heavy truncate text-[28px]">{collectionLabel(collection)}</span>
-            <span className="text-[19px] whitespace-nowrap text-muted">
+        <div className="@container flex min-w-0 flex-1 flex-col">
+          <div className="flex h-[40px] flex-none items-center gap-3 px-4">
+            <span className="truncate text-[15px] font-bold">{collectionLabel(collection)}</span>
+            <span className="whitespace-nowrap text-muted">
               {shown.length.toLocaleString()} {shown.length === 1 ? 'song' : 'songs'}
             </span>
+            <span className="flex-1" />
+            {(minLv > 1 || levelCap < topLevel) && (
+              <span className="whitespace-nowrap text-warn">
+                Levels {minLv} to {levelCap}
+              </span>
+            )}
+            {filtersActive && (
+              <Button className="h-[26px]!" onClick={() => update(NO_FILTERS)}>
+                Clear filters
+              </Button>
+            )}
           </div>
+          <SongTableHeader
+            sort={sort}
+            slot={sort === 'level' ? diff : slot}
+            onSort={(next) => update({ sort: next })}
+            onLevel={(i) => update({ diff: i, sort: 'level' })}
+          />
           <div
             ref={listRef}
             className="relative min-h-0 flex-1 overflow-hidden"
@@ -738,7 +779,7 @@ export function SongSelect({
             </div>
 
             {shown.length === 0 && !loading && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-[21px] text-muted">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-[15px] text-muted">
                 {filtersActive ? (
                   <>
                     No songs match your search and level range.
@@ -752,17 +793,17 @@ export function SongSelect({
               </div>
             )}
             {jumpedTo && (
-              <div className="heavy pointer-events-none absolute top-1/2 left-1/2 max-w-[80%] -translate-1/2 truncate bg-void/90 px-12 py-4 text-[96px] leading-none">
+              <div className="pointer-events-none font-bold absolute top-1/2 left-1/2 max-w-[80%] -translate-1/2 truncate bg-void/90 rounded-[6px] px-8 py-4 text-[56px] leading-none">
                 {jumpedTo}
               </div>
             )}
             {(dragging || loading) && (
               <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-base/90">
-                <span className="heavy text-[30px]">
+                <span className="text-[17px] font-bold">
                   {loading ? loading.msg : 'Drop a song folder or pack'}
                 </span>
                 {loading?.frac != null && (
-                  <div className="h-[8px] w-[420px] bg-raised">
+                  <div className="h-[4px] w-[320px] bg-raised">
                     <div className="h-full bg-ink" style={{ width: `${loading.frac * 100}%` }} />
                   </div>
                 )}
@@ -776,6 +817,8 @@ export function SongSelect({
           slot={slot}
           scores={records.scores}
           startLabel={isGuest ? 'Suggest to host' : undefined}
+          fav={fav}
+          onFavorite={toggleFavorite}
           onPickSlot={(i) => update({ diff: i })}
           onStart={() => void start(song)}
         />

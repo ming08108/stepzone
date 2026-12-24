@@ -38,7 +38,7 @@ export function NamePrompt({ onDone }: { onDone: () => void }) {
 
   return (
     <Dialog label="Welcome to Stepzone">
-      <label className="flex flex-col gap-2 text-[20px] text-muted">
+      <label className="flex flex-col gap-2 text-[14px] text-muted">
         This is your name on leaderboards. Keep it or type your own.
         <input
           ref={inputRef}
@@ -47,10 +47,10 @@ export function NamePrompt({ onDone }: { onDone: () => void }) {
           maxLength={24}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="h-[64px] bg-raised px-5 text-[30px] font-bold text-ink"
+          className="h-[45px] bg-raised px-4 text-[19px] font-bold text-ink"
         />
       </label>
-      <Button primary className="h-[60px]! self-start px-10!" onClick={() => finish(true)}>
+      <Button primary className="h-[42px]! self-start px-6!" onClick={() => finish(true)}>
         Let’s go
       </Button>
       <div className="text-muted">You can change it later in Settings, under Profile.</div>

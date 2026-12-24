@@ -14,11 +14,11 @@ import { HoldNoteScore, TapNoteScore } from '../notes/noteTypes';
 import { difficultyToString } from '../song/difficulty';
 import type { Song } from '../song/song';
 import type { Steps } from '../song/steps';
-import { DIFF_SLOT_NAMES, difficultySlot } from './difficultyUi';
+import { difficultySlot } from './difficultyUi';
 import { gradeColor } from './grades';
 import { TimingBar } from './hud/PlayHud';
 import { JUDGMENT_TIERS } from './judgmentTiers';
-import { Button, Heading, Screen } from './kit';
+import { Button, Heading, Screen, ChartTag } from './kit';
 import { KeyLegend } from './KeyLegend';
 import { RoomStandings } from './RoomStandings';
 import { useSettings } from './SettingsContext';
@@ -164,19 +164,19 @@ export function Results({
 
   return (
     <Screen slot={slot} className="z-[2]">
-      <div className="flex h-[84px] flex-none items-center gap-5 bg-panel px-10">
-        <span className="heavy bg-armed px-3 py-1.5 text-[23px] leading-none text-void">
-          {DIFF_SLOT_NAMES[slot]} {chart.meter}
+      <div className="flex h-[48px] flex-none items-center gap-3 border-b border-line bg-panel px-6">
+        <ChartTag slot={slot} meter={chart.meter} />
+        <span className="truncate text-[17px] font-bold">
+          {song.displayFullTitle || 'Untitled'}
         </span>
-        <span className="heavy truncate text-[32px]">{song.displayFullTitle || 'Untitled'}</span>
-        <span className="truncate text-[21px] text-muted">{song.artist}</span>
+        <span className="truncate text-muted">{song.artist}</span>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-14 overflow-hidden px-10 pt-9">
-        <div className="flex w-[430px] flex-none flex-col gap-6">
+      <div className="flex min-h-0 flex-1 gap-8 overflow-hidden px-6 pt-6">
+        <div className="flex w-[301px] flex-none flex-col gap-4">
           <div>
             <div
-              className="heavy text-[160px] leading-[0.82]"
+              className="score text-[84px] leading-[0.82]"
               style={{
                 color: gradeColor(result.grade),
                 animation: 'slamIn 420ms cubic-bezier(.2,.9,.3,1) both',
@@ -184,8 +184,8 @@ export function Results({
             >
               {result.grade}
             </div>
-            <div className="heavy mt-6 text-[72px] leading-[0.9]">{percent.toFixed(2)}%</div>
-            <div className="mt-3 text-[23px] text-muted">
+            <div className="score mt-5 text-[42px] leading-[0.9]">{percent.toFixed(2)}%</div>
+            <div className="mt-3 text-muted">
               <span className={`font-bold ${result.failed ? 'text-accent' : 'text-good'}`}>
                 {result.failed ? 'Failed' : 'Cleared'}
               </span>
@@ -202,19 +202,17 @@ export function Results({
               {comparable && pbPercent === null && ', your first score here'}
             </div>
             {result.isNewRecord && !result.failed && (
-              <div className="heavy mt-3 inline-block bg-armed px-3 py-1 text-[25px] text-void">
-                New record
-              </div>
+              <div className="mt-1 text-[15px] font-bold text-good">New record</div>
             )}
           </div>
-          {caveat && <div className="text-[20px] text-warn">{caveat}</div>}
+          {caveat && <div className="text-[14px] text-warn">{caveat}</div>}
           <div>
             <Heading>Timing</Heading>
             <div className="mt-2">
               <TimingBar recentMs={recentMs} meanMs={meanMs} />
             </div>
             {meanMs !== null && Math.abs(meanMs) > 5 && (
-              <div className="mt-2 text-[18px] text-muted">
+              <div className="mt-2 text-[14px] text-muted">
                 An audio offset of {Math.round(settings.audioOffsetMs - meanMs)} ms would center it.
               </div>
             )}
@@ -227,7 +225,7 @@ export function Results({
           ) : (
             <>
               <Heading>Where the points went</Heading>
-              <div className="mt-3 mb-4 flex h-[18px] gap-[3px]">
+              <div className="mt-3 mb-3 flex h-[8px] gap-[2px]">
                 {leaks.map(
                   (l) =>
                     l.count > 0 && (
@@ -235,26 +233,26 @@ export function Results({
                     ),
                 )}
               </div>
-              <div className="text-[24px] leading-[1.75]">
+              <div className="text-[15px] leading-[1.75]">
                 {leaks.map((l) => (
                   <div key={l.label} className="flex">
                     <span className="flex-1 font-semibold" style={{ color: l.color }}>
                       {l.label}
                     </span>
-                    <span className="w-[110px] text-right font-bold">{l.count || ''}</span>
-                    <span className="w-[140px] text-right text-muted">
+                    <span className="w-[77px] text-right font-bold">{l.count || ''}</span>
+                    <span className="w-[98px] text-right text-muted">
                       {l.lost > 0.004 ? `−${l.lost.toFixed(2)}%` : ''}
                     </span>
                   </div>
                 ))}
-                <div className="mt-2 flex border-t-2 border-line pt-1">
+                <div className="mt-2 flex border-t border-line pt-1">
                   <span className="flex-1 text-muted">Max combo</span>
-                  <span className="w-[110px] text-right font-bold">{result.maxCombo}</span>
-                  <span className="w-[140px] text-right text-muted">of {taps}</span>
+                  <span className="w-[77px] text-right font-bold">{result.maxCombo}</span>
+                  <span className="w-[98px] text-right text-muted">of {taps}</span>
                 </div>
               </div>
               {worst.lost > 0.05 && worst.count > 0 && (
-                <div className="mt-4 text-[20px] text-muted">
+                <div className="mt-4 text-[14px] text-muted">
                   Most of what you lost was{' '}
                   <span className="font-bold text-ink">
                     {worst.count} {worst.label.toLowerCase()}
@@ -267,15 +265,15 @@ export function Results({
         </div>
 
         {!room && (
-          <div className="flex w-[400px] flex-none flex-col gap-8">
+          <div className="flex w-[280px] flex-none flex-col gap-5">
             {attempts.length > 1 && (
               <div>
                 <Heading>Your last {attempts.length} plays</Heading>
-                <div className="mt-3 flex h-[130px] items-end gap-2">
+                <div className="mt-3 flex h-[91px] items-end gap-2">
                   {attempts.map((a, i) => (
                     <div
                       key={i}
-                      className="flex h-full flex-1 flex-col justify-end text-center text-[16px] font-bold"
+                      className="flex h-full flex-1 flex-col justify-end text-center text-[12px] font-bold"
                     >
                       {(a * 100).toFixed(1)}
                       <div
@@ -292,13 +290,13 @@ export function Results({
                 <Heading right={`${board.total} ${board.total === 1 ? 'player' : 'players'}`}>
                   Leaderboard
                 </Heading>
-                <div className="mt-2 text-[21px]">
+                <div className="mt-2">
                   {board.rows.slice(0, 8).map((r) => (
                     <div
                       key={r.playerId}
-                      className={`flex gap-3 px-3 py-1 ${r.playerId === me ? 'bg-armed font-bold text-void' : ''}`}
+                      className={`flex gap-3 border-b border-raised px-2 py-1 ${r.playerId === me ? 'cursor-row font-bold' : ''}`}
                     >
-                      <span className="w-[40px]">#{r.rank}</span>
+                      <span className="w-[28px]">#{r.rank}</span>
                       <span className="min-w-0 flex-1 truncate">{r.playerName}</span>
                       <span className="font-bold">{(r.percent * 100).toFixed(2)}%</span>
                     </div>
@@ -310,21 +308,21 @@ export function Results({
         )}
       </div>
 
-      <div className="flex flex-none gap-4 px-10 py-6">
+      <div className="flex flex-none gap-2 px-6 py-4">
         <Button
           primary
-          className="h-[60px]! min-w-[230px] text-[25px]!"
+          className="h-[38px]! min-w-[140px]"
           onClick={() => (revealed ? onContinue() : setRevealed(true))}
         >
           {revealed ? 'Continue' : 'Skip'}
         </Button>
         {!room && (
-          <Button className="h-[60px]! min-w-[170px] text-[22px]!" onClick={onRetry}>
+          <Button className="h-[38px]! min-w-[119px]" onClick={onRetry}>
             Play again
           </Button>
         )}
         {!room && !result.isReplay && (
-          <Button className="h-[60px]! min-w-[170px] text-[22px]!" onClick={onWatchReplay}>
+          <Button className="h-[38px]! min-w-[119px]" onClick={onWatchReplay}>
             Watch replay
           </Button>
         )}

@@ -112,7 +112,7 @@ function Reading({ label, value, note }: { label: string; value: string; note?: 
   return (
     <div className="flex-1">
       <div className="text-muted">{label}</div>
-      <div className="heavy text-[44px] leading-[1.05]">{value}</div>
+      <div className="font-bold text-[30px] leading-[1.05]">{value}</div>
       <div className="text-muted">{note}</div>
     </div>
   );
@@ -244,13 +244,13 @@ export function Calibrate({ onBack }: { onBack: () => void }) {
   return (
     <Screen>
       <TitleBar title="Calibrate" back="Back to settings" onBack={onBack} />
-      <div className="flex min-h-0 flex-1 gap-14 overflow-y-auto px-14 py-10">
-        <div className="flex w-[400px] flex-none flex-col items-center gap-7">
+      <div className="flex min-h-0 flex-1 gap-8 overflow-y-auto px-8 py-6">
+        <div className="flex w-[280px] flex-none flex-col items-center gap-5">
           <div className="text-center">
-            <div className="heavy text-[34px] leading-tight">Tap on every beat</div>
+            <div className="font-bold text-[20px] leading-tight">Tap on every beat</div>
             <p className="text-muted">Any arrow will do. Use whatever you play with.</p>
           </div>
-          <div className="relative flex h-[230px] w-[230px] items-center justify-center">
+          <div className="relative flex h-[161px] w-[161px] items-center justify-center">
             {running && (
               // Keyed to the click track's real start, so every cycle closes ON a click.
               <span
@@ -263,7 +263,7 @@ export function Calibrate({ onBack }: { onBack: () => void }) {
               className={`absolute inset-[28px] rounded-full border-[5px] border-line ${flash ? 'bg-ink/30' : ''}`}
             />
             <div className="relative text-center">
-              <div className="heavy text-[64px] leading-none">{count}</div>
+              <div className="font-bold text-[44px] leading-none">{count}</div>
               <div className="text-muted">of {GOOD_TAPS} taps</div>
             </div>
           </div>
@@ -275,7 +275,7 @@ export function Calibrate({ onBack }: { onBack: () => void }) {
             )}
             <Button
               primary
-              className="h-[60px]! flex-1!"
+              className="h-[42px]! flex-1!"
               disabled={running && applyMs == null}
               onClick={() => (primary === 'Start' ? void start() : apply())}
             >
@@ -289,7 +289,7 @@ export function Calibrate({ onBack }: { onBack: () => void }) {
             <div className="w-full">
               <Heading>Earlier results</Heading>
               {[...calLog].reverse().map((r) => (
-                <div key={r.at} className="flex justify-between text-[20px] leading-[1.6]">
+                <div key={r.at} className="flex justify-between text-[14px] leading-[1.6]">
                   <span className="text-muted">{fmtWhen(r.at)}</span>
                   <span className="font-bold">{signed(r.ms)}</span>
                 </div>
@@ -298,14 +298,14 @@ export function Calibrate({ onBack }: { onBack: () => void }) {
           )}
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col gap-8">
+        <div className="flex min-w-0 flex-1 flex-col gap-5">
           <div>
             <Heading>Your taps</Heading>
             <div className="mt-2">
               <TapScatter ms={rawMs} meanMs={shownMean} height={230} />
             </div>
           </div>
-          <div className="flex gap-8">
+          <div className="flex gap-5">
             <Reading
               label="Your average"
               value={shownMean == null ? '–' : signed(shownMean)}
@@ -338,7 +338,7 @@ export function Calibrate({ onBack }: { onBack: () => void }) {
               </div>
             </div>
           )}
-          <p className="max-w-[640px] text-muted">
+          <p className="max-w-[448px] text-muted">
             The offset belongs to your speakers or headphones. Calibrate again when you change them.
           </p>
         </div>

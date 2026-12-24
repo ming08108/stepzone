@@ -101,6 +101,15 @@ export class GpuAtlas {
     this.shelfX = PAD;
     this.shelfY = PAD;
     this.shelfH = 0;
+    // Wipe the pixels too: sprites pack differently next time, and whatever the
+    // old ones left in the new gutters would show as thin lines at sprite edges.
+    const encoder = this.device.createCommandEncoder({ label: 'atlas-clear' });
+    encoder
+      .beginRenderPass({
+        colorAttachments: [{ view: this.texture.createView(), loadOp: 'clear', storeOp: 'store' }],
+      })
+      .end();
+    this.device.queue.submit([encoder.finish()]);
   }
 
   /** Allocate a pixel region, or null when the atlas is full. */

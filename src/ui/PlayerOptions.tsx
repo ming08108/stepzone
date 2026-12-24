@@ -36,12 +36,21 @@ import {
   formatTime,
   Heading,
   Screen,
+  TitleBar,
   useChartStats,
   ValueRow,
 } from './kit';
 import { KeyLegend } from './KeyLegend';
 import { NoteFieldPreview } from './NoteFieldPreview';
 import { PartyBar } from './PartyBar';
+import {
+  sentenceCase,
+  SKIN_NAMES,
+  SPEED_TYPE_NAMES,
+  speedLabel,
+  speedRange,
+  withSpeedType,
+} from './playOptionsUi';
 import type { PlayRequest } from './playRequest';
 import {
   announceSong,
@@ -61,10 +70,7 @@ import { pickOf } from './versusResolve';
 const cycle = <T,>(list: readonly T[], cur: T, dir: number): T =>
   list[(list.indexOf(cur) + dir + list.length) % list.length];
 const clamp = (lo: number, v: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const SPEED_TYPE = { C: 'Constant', X: 'Multiplier', M: 'Max BPM' } as const;
-const SKIN = { arcade: 'DDR A3', itg: 'Simply Love' } as const;
 /** Fewest measures worth previewing. */
 const PREVIEW_MEASURES = 8;
 
@@ -127,21 +133,37 @@ function useScrollFeel(bpm: number): { seconds: number; beats: number } {
   return { seconds: beatsAtOne * 60, beats: beatsAtOne * bpm };
 }
 
+type Loop = { on: boolean; start: number; end: number };
+/** What a trip to the full settings comes back to. */
+let parked: {
+  song: PlayRequest['song'];
+  cursor: string;
+  previewAt: 'hardest' | 'start';
+  loop: Loop;
+} | null = null;
+
 export function PlayerOptions({
   req,
   onStart,
+  onSettings,
   onBack,
 }: {
   req: PlayRequest;
   onStart: (chart?: PlayRequest['chart'], practice?: PracticeSection | null) => void;
+  /** The full settings screen; comes back here, on the same difficulty. */
+  onSettings: (chart: PlayRequest['chart']) => void;
   onBack: () => void;
 }) {
   const { settings, update } = useSettings();
   const { song } = req;
-  const [cursor, setCursor] = useState('diff');
-  const [previewAt, setPreviewAt] = useState<'hardest' | 'start'>('hardest');
+  const [resume] = useState(() => (parked?.song === song ? parked : null));
+  useEffect(() => {
+    parked = null;
+  }, []);
+  const [cursor, setCursor] = useState(resume?.cursor ?? 'diff');
+  const [previewAt, setPreviewAt] = useState<'hardest' | 'start'>(resume?.previewAt ?? 'hardest');
   /** Practice loop, in 1-based inclusive measures. */
-  const [loop, setLoop] = useState({ on: false, start: 1, end: 8 });
+  const [loop, setLoop] = useState<Loop>(resume?.loop ?? { on: false, start: 1, end: 8 });
   useGamepadKeys();
 
   /* ── the room, when there is one ──────────────────────────────────────── */
@@ -181,6 +203,10 @@ export function PlayerOptions({
   // A room guest gets a new song without remounting.
   useEffect(() => setSlot(slotOf(req.chart)), [req.chart, charts]); // eslint-disable-line react-hooks/exhaustive-deps
   const chart = charts[slot] ?? req.chart;
+  const openSettings = () => {
+    parked = { song, cursor, previewAt, loop };
+    onSettings(chart);
+  };
 
   const [scores] = useState(loadScores);
   const bests = useMemo(
@@ -270,8 +296,7 @@ export function PlayerOptions({
 
   const d = DEFAULT_PLAY_OPTIONS;
   const speed = settings.scrollValue;
-  const isX = settings.scrollMode === 'X';
-  const range = isX ? { min: 0.25, max: 8, step: 0.25 } : { min: 50, max: 2000, step: 25 };
+  const range = speedRange(settings.scrollMode);
   const bpm = Math.round(songBpmRange(song).max) || 0;
   const feel = useScrollFeel(bpm);
 
@@ -280,7 +305,7 @@ export function PlayerOptions({
       id: 'speed',
       label: 'Scroll speed',
       holds: true,
-      value: isX ? `${speed.toFixed(2)}×` : `${settings.scrollMode}${Math.round(speed)}`,
+      value: speedLabel(settings),
       adjust: (dir) =>
         update({
           scrollValue: clamp(range.min, +(speed + dir * range.step).toFixed(2), range.max),
@@ -289,13 +314,9 @@ export function PlayerOptions({
     {
       id: 'speedtype',
       label: 'Speed type',
-      value: SPEED_TYPE[settings.scrollMode],
-      adjust: (dir) => {
-        const scrollMode = cycle(SCROLL_MODES, settings.scrollMode, dir);
-        // C and M share a scale; X doesn't, so crossing over starts from a sane value.
-        const sameScale = isX === (scrollMode === 'X');
-        update({ scrollMode, scrollValue: sameScale ? speed : isX ? 550 : 2 });
-      },
+      value: SPEED_TYPE_NAMES[settings.scrollMode],
+      adjust: (dir) =>
+        update(withSpeedType(settings, cycle(SCROLL_MODES, settings.scrollMode, dir))),
     },
     {
       id: 'rate',
@@ -326,7 +347,7 @@ export function PlayerOptions({
     {
       id: 'skin',
       label: 'Note skin',
-      value: SKIN[settings.noteSkin],
+      value: SKIN_NAMES[settings.noteSkin],
       changed: settings.noteSkin !== d.noteSkin,
       adjust: (dir) => update({ noteSkin: cycle(NOTE_SKINS, settings.noteSkin, dir) }),
     },
@@ -411,6 +432,16 @@ export function PlayerOptions({
     },
   );
 
+  // In a room, leaving this screen would leave the others waiting.
+  if (!versus) {
+    rows.push({
+      id: 'settings',
+      label: 'All settings',
+      once: true,
+      adjust: openSettings,
+    });
+  }
+
   // A row can vanish under the cursor (loop off, a room forming).
   const ids = ['diff', ...rows.map((r) => r.id)];
   const at = ids.includes(cursor) ? cursor : 'practice';
@@ -456,7 +487,7 @@ export function PlayerOptions({
       }
       case 'confirm':
         if (e.repeat) break;
-        if (at === 'reset') resetMods();
+        if (at === 'reset' || at === 'settings') row?.adjust(1);
         else go();
         break;
       case 'back':
@@ -493,11 +524,13 @@ export function PlayerOptions({
 
   return (
     <Screen slot={slot}>
+      <TitleBar title="Play options" back="Back to songs" onBack={back}>
+        {!versus && <Button onClick={openSettings}>All settings</Button>}
+      </TitleBar>
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-[470px] flex-none flex-col bg-panel pt-5 pb-3">
-          <div className="heavy px-6 pb-4 text-[32px] leading-none">Play options</div>
+        <div className="flex w-[340px] flex-none flex-col border-r border-line bg-panel py-3">
           <div
-            className={`mx-6 mb-4 flex-none ${at === 'diff' ? 'outline-4 outline-offset-4 outline-ink' : ''}`}
+            className={`mx-4 mb-3 flex-none rounded-[4px] ${at === 'diff' ? 'outline-2 outline-offset-3 outline-ink' : ''}`}
           >
             <DifficultyLadder
               levels={charts.map((c) => c?.meter ?? null)}
@@ -510,7 +543,7 @@ export function PlayerOptions({
               }}
             />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 [scrollbar-width:none]">
+          <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
             {rows.map((r) => (
               <div key={r.id} ref={r.id === at ? cursorRef : undefined}>
                 <ValueRow
@@ -526,7 +559,7 @@ export function PlayerOptions({
                   }}
                 />
                 {r.id === 'speed' && (
-                  <div className="px-4 pt-2 pb-3 text-[17px] text-muted">
+                  <div className="px-4 pt-1 pb-3 text-[13px] text-muted">
                     <input
                       type="range"
                       tabIndex={-1}
@@ -534,13 +567,16 @@ export function PlayerOptions({
                       {...range}
                       value={speed}
                       onChange={(e) => update({ scrollValue: Number(e.target.value) })}
-                      className="block w-full accent-armed"
+                      className="block w-full"
                     />
                     {feel.seconds > 0 && (
                       <>
                         Arrows are on screen for{' '}
-                        <span className="font-bold text-ink">{feel.seconds.toFixed(1)} s</span>, or{' '}
-                        <span className="font-bold text-ink">{feel.beats.toFixed(1)} beats</span>
+                        <span className="font-semibold text-ink">{feel.seconds.toFixed(1)} s</span>,
+                        or{' '}
+                        <span className="font-semibold text-ink">
+                          {feel.beats.toFixed(1)} beats
+                        </span>
                       </>
                     )}
                   </div>
@@ -578,7 +614,7 @@ export function PlayerOptions({
               attract={attract}
             />
           </div>
-          <div className="flex-none px-6 py-4">
+          <div className="flex-none border-t border-line px-4 py-3">
             <Heading right={versus ? undefined : 'Click to practice a section'}>
               {practice
                 ? `Practicing measures ${loopStart} to ${loopEnd}`
@@ -589,7 +625,7 @@ export function PlayerOptions({
             <div className="mt-2">
               <DensityGraph
                 stats={stats}
-                height={72}
+                height={60}
                 window={previewWindow}
                 position={previewPositionSeconds}
                 onPick={versus ? undefined : pickMeasure}
@@ -598,13 +634,13 @@ export function PlayerOptions({
           </div>
         </div>
 
-        <div className="flex w-[400px] flex-none flex-col gap-5 bg-panel p-6">
+        <div className="flex w-[300px] flex-none flex-col gap-4 border-l border-line bg-panel p-4">
           <div>
-            <div className="heavy line-clamp-3 text-[34px] leading-[1.08]">
+            <div className="line-clamp-3 text-[19px] leading-[1.2] font-bold">
               {song.displayFullTitle || 'Untitled'}
             </div>
-            <div className="truncate text-[20px] text-muted">{song.artist}</div>
-            <div className="flex gap-4 text-[18px] text-muted">
+            <div className="truncate text-muted">{song.artist}</div>
+            <div className="flex gap-3 text-[13px] text-muted">
               {bpm > 0 && <span>{bpm} BPM</span>}
               {stats && <span>{formatTime(stats.lengthSeconds)}</span>}
               {stats && <span>peak {stats.peakNps.toFixed(1)} notes/s</span>}
@@ -622,7 +658,7 @@ export function PlayerOptions({
             tabIndex={-1}
             onClick={go}
             disabled={startDisabled}
-            className="h-[64px]! text-[27px]!"
+            className="h-[42px]! text-[16px]"
           >
             {startLabel}
           </Button>
@@ -634,7 +670,7 @@ export function PlayerOptions({
         actions={{
           updown: 'Setting',
           leftright: row?.once ? row.label : 'Change',
-          start: at === 'reset' ? 'Reset' : startLabel,
+          start: at === 'reset' ? 'Reset' : at === 'settings' ? 'Open settings' : startLabel,
           select: room?.isHost ? 'Back (room stays open)' : versus ? 'Leave room' : 'Back to songs',
         }}
       />

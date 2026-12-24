@@ -39,7 +39,7 @@ function CopyLink({ code }: { code: string }) {
   return (
     <Button
       tabIndex={-1}
-      className="h-[34px]! px-3! text-[16px]!"
+      className="h-[24px]! px-3! text-[12px]!"
       onClick={() =>
         void navigator.clipboard?.writeText(`${location.origin}/?join=${code}`).then(
           () => setCopied(true),
@@ -61,8 +61,8 @@ function PlayerCard({ p, you, canPromote }: { p: PlayerState; you: boolean; canP
       }`}
     >
       <div className="flex items-baseline gap-2">
-        <span className="truncate text-[21px] font-bold">{p.name}</span>
-        <span className="text-[16px] whitespace-nowrap text-muted">
+        <span className="truncate text-[15px] font-bold">{p.name}</span>
+        <span className="text-[12px] whitespace-nowrap text-muted">
           {[p.id === 0 && 'host', you && 'you'].filter(Boolean).join(', ')}
         </span>
       </div>
@@ -81,7 +81,7 @@ function PlayerCard({ p, you, canPromote }: { p: PlayerState; you: boolean; canP
           <button
             tabIndex={-1}
             onClick={() => transferHostTo(p.id)}
-            className="text-[16px] text-muted underline hover:text-ink"
+            className="text-[12px] text-muted underline hover:text-ink"
           >
             Make host
           </button>
@@ -195,9 +195,9 @@ export function PartyBar({
       <>
         <Title sub="SELECT undoes the last arrow">Enter room code</Title>
         <div className="flex flex-1 items-center gap-3">
-          {code && <CodeArrows code={code} size={44} gap={12} />}
+          {code && <CodeArrows code={code} size={30} gap={10} />}
           {Array.from({ length: CODE_LENGTH - code.length }, (_, i) => (
-            <span key={i} className="mx-[14px] h-[14px] w-[14px] rounded-full bg-line" />
+            <span key={i} className="mx-[14px] h-[10px] w-[10px] rounded-full bg-line" />
           ))}
         </div>
         {CODE_ARROWS.map((a) => (
@@ -217,12 +217,12 @@ export function PartyBar({
             key={label}
             tabIndex={-1}
             onClick={() => choose(i)}
-            className={`flex h-[84px] flex-1 flex-col justify-center px-6 text-left ${
-              choice === i ? 'bg-armed text-void' : 'bg-raised hover:bg-line'
+            className={`flex h-[48px] flex-1 flex-col justify-center rounded-[4px] px-4 text-left ${
+              choice === i ? 'cursor-row' : 'bg-raised hover:bg-line'
             }`}
           >
-            <span className="heavy text-[25px] leading-tight">{label}</span>
-            <span className={choice === i ? '' : 'text-muted'}>{hint}</span>
+            <span className="text-[15px] leading-tight font-bold">{label}</span>
+            <span className="text-[13px] text-muted">{hint}</span>
           </button>
         ))}
         <Button tabIndex={-1} onClick={onClose}>
@@ -235,7 +235,7 @@ export function PartyBar({
     body = (
       <>
         <Title>{vs.k === 'busy' ? 'Connecting' : 'That didn’t work'}</Title>
-        <span className={`flex-1 text-[21px] ${vs.k === 'error' ? 'text-warn' : 'text-muted'}`}>
+        <span className={`flex-1 text-[15px] ${vs.k === 'error' ? 'text-warn' : 'text-muted'}`}>
           {vs.message}
         </span>
         <Button tabIndex={-1} onClick={vs.k === 'error' ? dismissRoomError : leaveRoom}>
@@ -253,11 +253,11 @@ export function PartyBar({
     if (self >= CARDS) cards[CARDS - 1] = here[self];
     body = (
       <>
-        <div className="flex flex-none flex-col gap-2">
-          <CodeArrows code={room.code} size={28} gap={8} />
+        <div className="flex flex-none flex-col gap-1.5">
+          <CodeArrows code={room.code} size={20} gap={6} />
           <CopyLink code={room.code} />
         </div>
-        <div className="flex h-[84px] min-w-0 flex-1 gap-3">
+        <div className="flex h-[48px] min-w-0 flex-1 gap-2">
           {cards.map((p) => (
             <PlayerCard
               key={p.id}
@@ -270,7 +270,7 @@ export function PartyBar({
             <span className="self-center font-bold">+{here.length - cards.length}</span>
           )}
         </div>
-        <div className="flex w-[330px] flex-none flex-col gap-1 leading-snug">
+        <div className="flex w-[231px] flex-none flex-col gap-1 leading-snug">
           {follow.k === 'error' ? (
             <span className="text-warn">
               Couldn’t get the song: {follow.message} You’ll rejoin on the next pick.
@@ -309,7 +309,7 @@ export function PartyBar({
 
   return (
     <>
-      <div className="flex h-[120px] flex-none items-center gap-6 border-t-[6px] border-armed bg-panel px-8">
+      <div className="flex h-[68px] flex-none items-center gap-4 border-t border-line bg-panel px-4">
         {body}
       </div>
       {open && <KeyLegend actions={legend} />}
@@ -319,9 +319,9 @@ export function PartyBar({
 
 function Title({ children, sub }: { children: string; sub?: string }) {
   return (
-    <div className="w-[270px] flex-none">
-      <div className="heavy text-[30px] leading-tight">{children}</div>
-      {sub && <div className="text-muted">{sub}</div>}
+    <div className="w-[189px] flex-none">
+      <div className="text-[15px] leading-tight font-bold">{children}</div>
+      {sub && <div className="text-[13px] text-muted">{sub}</div>}
     </div>
   );
 }

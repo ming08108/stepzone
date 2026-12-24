@@ -118,16 +118,20 @@ export function ControlsPane({ pads, onInputTest }: { pads: PadInfo[]; onInputTe
 
   return (
     <>
-      <div className="flex gap-3">
-        <Button onClick={onInputTest}>Test input</Button>
-        <Button onClick={() => update({ bindings: defaultBindings() })}>Reset to defaults</Button>
-      </div>
-      <div className="flex flex-col gap-1">
+      <div>
+        <div className="flex items-end gap-2 border-b border-line pb-2">
+          <h2 className="flex-1 text-[16px] font-bold">Controls</h2>
+          <Button onClick={onInputTest}>Test input</Button>
+          <Button onClick={() => update({ bindings: defaultBindings() })}>Reset to defaults</Button>
+        </div>
         {ROLES.map(([role, label]) => {
           const button = bindings.gamepad[role];
           return (
-            <div key={role} className="flex min-h-[60px] items-center gap-2 bg-panel px-4 py-1.5">
-              <span className="w-[110px] text-[22px] font-bold">{label}</span>
+            <div
+              key={role}
+              className="flex min-h-[46px] items-center gap-2 border-b border-raised py-1.5"
+            >
+              <span className="w-[77px] font-semibold">{label}</span>
               <span className="flex flex-1 flex-wrap gap-2">
                 {Object.entries(bindings.keyboard)
                   .filter(([, r]) => r === role)
@@ -157,7 +161,7 @@ export function ControlsPane({ pads, onInputTest }: { pads: PadInfo[]; onInputTe
                   Use pad default
                 </Button>
               )}
-              <Button className="w-[250px]" onClick={() => toggle(role, 'gamepad')}>
+              <Button className="w-[175px]" onClick={() => toggle(role, 'gamepad')}>
                 {waitingFor(role, 'gamepad')
                   ? 'Press a pad button…'
                   : button !== undefined
@@ -175,7 +179,7 @@ export function ControlsPane({ pads, onInputTest }: { pads: PadInfo[]; onInputTe
         </p>
       ) : (
         pads.map((p) => (
-          <div key={p.index} className="flex gap-4 text-[18px] text-muted">
+          <div key={p.index} className="flex gap-4 text-[14px] text-muted">
             <span className="min-w-0 flex-1 truncate">
               {p.id}
               {p.mapping !== 'standard' && (

@@ -1,12 +1,11 @@
 @import 'tailwindcss';
 
 /* ── Stepzone design system ───────────────────────────────────────────────
-   Read from a dance pad, two metres away. So: big condensed type, no text
-   below 15px, one cursor that is impossible to miss, and colour that means
-   something. The chrome is navy and white; every saturated colour on screen is
-   a difficulty, a judgment or the song's own art. `--armed` is the colour of
-   the difficulty you are about to play (set by <Screen>), and it paints the
-   cursor, the START button and the accents. */
+   A song browser first: compact rows, real columns, neutral graphite chrome.
+   Colour is information — a difficulty, a judgment, a clear — so nothing else
+   gets one. `--armed` is the colour of the difficulty you are about to play
+   (set by <Screen>); it marks the cursor and the START button. Sizes are for a
+   1600×900 window; Settings → Display → Interface size scales them for a TV. */
 @font-face {
   font-family: 'Barlow Semi Condensed';
   font-weight: 500;
@@ -64,29 +63,38 @@
 }
 
 @theme {
-  --color-void: #07101f; /* text on a coloured plate */
-  --color-base: #0c1528;
-  --color-panel: #132039;
-  --color-raised: #1d2d4f;
-  --color-line: #2a3d66;
-  --color-ink: #f4f7ff;
-  --color-muted: #a9b8d8;
-  --color-faint: #7487b0;
+  --color-void: #0a0c10; /* text on a coloured plate */
+  --color-base: #0f1217;
+  --color-panel: #161a21;
+  --color-raised: #212732;
+  --color-line: #303847;
+  --color-ink: #e8ebf1;
+  --color-muted: #a1aaba;
+  --color-faint: #6c7687;
   --color-accent: #ff5d47; /* the brand coral: logo, warnings, live state */
-  --color-good: #59f07f;
-  --color-warn: #ffcf3d;
+  --color-good: #62d07f;
+  --color-warn: #e9bd4c;
   --font-display: 'Barlow Semi Condensed', system-ui, sans-serif;
 }
 
 /* `inline`, so it resolves where it's used and follows the <Screen>. */
 @theme inline {
-  --color-armed: var(--armed, #f4f7ff);
+  --color-armed: var(--armed, #e8ebf1);
 }
 
-/* Titles, numbers and plates: the heavy italic. */
-@utility heavy {
+/* The logo, a live score, a grade. Nowhere else: it only works while it's rare. */
+@utility score {
   font-weight: 800;
   font-style: italic;
+}
+
+/* Where the pad is. */
+@utility cursor-row {
+  --at: var(--armed, var(--color-ink));
+  background: color-mix(in srgb, var(--at) 20%, var(--color-panel));
+  box-shadow:
+    inset 3px 0 var(--at),
+    inset 0 0 0 1px color-mix(in srgb, var(--at) 55%, transparent);
 }
 
 @layer base {
@@ -117,6 +125,38 @@
     text-wrap: pretty;
   }
 
+  input[type='range'] {
+    appearance: none;
+    height: 16px;
+    background: transparent;
+    cursor: pointer;
+  }
+  input[type='range']::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--color-line);
+  }
+  input[type='range']::-moz-range-track {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--color-line);
+  }
+  input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    width: 8px;
+    height: 16px;
+    margin-top: -6px;
+    border-radius: 2px;
+    background: var(--color-ink);
+  }
+  input[type='range']::-moz-range-thumb {
+    width: 8px;
+    height: 16px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--color-ink);
+  }
+
   ::selection {
     background: rgba(169, 184, 216, 0.35);
   }
@@ -138,8 +178,8 @@
      :focus-visible never triggers for them — useMenuNav marks what it focused. */
   :focus-visible,
   [data-pad-focus] {
-    outline: 4px solid var(--armed, #f4f7ff);
-    outline-offset: 3px;
+    outline: 2px solid var(--armed, var(--color-accent));
+    outline-offset: 2px;
   }
 
   @media (prefers-reduced-motion: reduce) {

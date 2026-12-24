@@ -23,7 +23,7 @@ import { PlayHud, QuitHint } from './hud/PlayHud';
 import { RaceBar } from './hud/RaceBar';
 import { useHudTelemetry } from './hud/useHudTelemetry';
 import { LoadingSplash } from './LoadingSplash';
-import { Button } from './kit';
+import { Button, useUiZoom } from './kit';
 import { Results, type Result } from './Results';
 import { copyKeyOf } from './songSelectModel';
 import { recordPlayOffsets } from '../app/offsetLog';
@@ -58,6 +58,7 @@ function useFps(active: boolean): number {
 
 export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) {
   const { settings } = useSettings();
+  const zoom = useUiZoom();
   // Your stored best on this chart before the CURRENT run (re-read on every
   // start, so a RETRY after a new record compares against the fresh best).
   const [pbPercent, setPbPercent] = useState<number | null>(() => {
@@ -634,7 +635,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
   const playControls = (
     <>
       <QuitHint />
-      <Button className="h-[36px]! text-[16px]!" onClick={toggleFullscreen}>
+      <Button className="h-[28px]!" onClick={toggleFullscreen}>
         Fullscreen
       </Button>
       <span className="text-muted">{fps} fps</span>
@@ -693,16 +694,19 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
 
       {/* Simply Love draws names and scores itself. */}
       {phase === 'playing' && settings.noteSkin !== 'arcade' && (
-        <div className="absolute bottom-3 left-3 z-[3] flex items-center gap-5 bg-base/85 px-4 py-2 text-[17px]">
+        <div
+          className="absolute bottom-3 left-3 z-[3] flex items-center gap-5 bg-base/85 px-3 py-2 text-[14px]"
+          style={{ zoom }}
+        >
           {playControls}
         </div>
       )}
 
       {phase === 'playing' && quitting && (
         <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-void/50">
-          <div className="w-[420px] bg-panel p-8 text-center">
-            <div className="heavy text-[34px]">Keep holding to quit</div>
-            <div className="mt-4 h-[12px] bg-raised">
+          <div className="w-[320px] rounded-[6px] bg-panel p-6 text-center" style={{ zoom }}>
+            <div className="text-[20px] font-bold">Keep holding to quit</div>
+            <div className="mt-3 h-[6px] bg-raised">
               <div
                 className="h-full origin-left bg-accent"
                 style={{ animation: `quitFill ${QUIT_HOLD_MS}ms linear forwards` }}
@@ -724,9 +728,12 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
       )}
 
       {phase === 'error' && (
-        <div className="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-5 bg-base p-6 text-center">
-          <div className="heavy text-[42px]">Rendering failed</div>
-          <p className="max-w-[560px] text-[21px] text-muted">
+        <div
+          className="absolute inset-0 z-[2] flex flex-col items-center justify-center gap-5 bg-base p-6 text-center"
+          style={{ zoom }}
+        >
+          <div className="text-[24px] font-bold">Rendering failed</div>
+          <p className="max-w-[560px] text-[15px] text-muted">
             The arrows need WebGPU, and it couldn&apos;t start or stopped mid-song. Try a recent
             Chrome or Edge with hardware acceleration turned on.
           </p>

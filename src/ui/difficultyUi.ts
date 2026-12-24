@@ -11,7 +11,7 @@ import type { Song } from '../song/song';
 import type { Steps } from '../song/steps';
 
 export const DIFF_SLOT_NAMES = ['Beginner', 'Easy', 'Medium', 'Hard', 'Expert'] as const;
-export const DIFF_SLOT_COLORS = ['#37d5ff', '#ffcf3d', '#ff5c5c', '#59f07f', '#c86bff'] as const;
+export const DIFF_SLOT_COLORS = ['#52bfe6', '#e9bd4c', '#f0685f', '#62d07f', '#b583f2'] as const;
 
 /** UI slot for a difficulty name; Edit (and anything unknown) → Expert. */
 export function difficultySlot(name: string): number {

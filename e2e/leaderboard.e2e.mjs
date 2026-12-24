@@ -66,6 +66,10 @@ try {
     args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  // A pad plugged into this machine must not press buttons in the test.
+  await context.addInitScript(() => {
+    navigator.getGamepads = () => [];
+  });
   const page = await context.newPage();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(String(e.message)));

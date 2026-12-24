@@ -46,15 +46,15 @@ export function RoomStandings({
   }, [revealed, showMs]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="heavy text-[34px]">Standings</div>
+    <div className="flex max-w-[860px] flex-col gap-1">
+      <div className="text-[16px] font-bold">Standings</div>
       {rows.map((r, i) => {
         const winner = i === 0 && r.result !== null;
         return (
           <div
             key={r.id}
-            className={`flex h-[68px] items-center gap-5 px-5 text-[25px] font-bold ${
-              winner ? 'bg-ink text-void' : r.id === room.selfId ? 'bg-line' : 'bg-raised'
+            className={`flex h-[40px] items-center gap-4 rounded-[4px] px-4 text-[15px] font-semibold ${
+              winner ? 'bg-ink text-void' : r.id === room.selfId ? 'bg-raised' : 'bg-panel'
             }`}
             style={{
               animation: revealed
@@ -62,12 +62,12 @@ export function RoomStandings({
                 : `standingsIn ${ROW_MS}ms ${(rows.length - 1 - i) * STEP_MS}ms cubic-bezier(.2,.9,.25,1) both`,
             }}
           >
-            <span className="heavy w-[34px] text-[32px]">{r.left ? '' : i + 1}</span>
+            <span className="w-[24px] font-bold">{r.left ? '' : i + 1}</span>
             <span className="min-w-0 flex-1 truncate">
               {r.name}
               {r.id === room.selfId && ' (you)'}
             </span>
-            {winner && <span className="heavy">Winner</span>}
+            {winner && <span className="font-bold">Winner</span>}
             {r.left ? (
               <span className="font-medium">Disconnected</span>
             ) : r.result ? (
@@ -78,7 +78,7 @@ export function RoomStandings({
               <span className="font-medium">Still playing</span>
             )}
             {!r.left && (
-              <span className="heavy w-[120px] text-right">{(r.percent * 100).toFixed(2)}%</span>
+              <span className="w-[84px] font-bold text-right">{(r.percent * 100).toFixed(2)}%</span>
             )}
           </div>
         );

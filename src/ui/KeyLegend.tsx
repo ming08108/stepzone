@@ -16,14 +16,14 @@ export type LegendExtra = { key: string; act: string };
 const CAP: Record<Slot, React.ReactNode> = {
   updown: (
     <>
-      <Arrow dir="up" />
-      <Arrow dir="down" />
+      <Arrow dir="up" size={11} />
+      <Arrow dir="down" size={11} />
     </>
   ),
   leftright: (
     <>
-      <Arrow dir="left" />
-      <Arrow dir="right" />
+      <Arrow dir="left" size={11} />
+      <Arrow dir="right" size={11} />
     </>
   ),
   start: 'START',
@@ -32,11 +32,11 @@ const CAP: Record<Slot, React.ReactNode> = {
 
 function Key({ cap, act, off = false }: { cap: React.ReactNode; act?: string; off?: boolean }) {
   return (
-    <span className={`flex items-center gap-3 whitespace-nowrap ${off ? 'opacity-30' : ''}`}>
-      <span className="flex h-[30px] items-center gap-1 rounded-[5px] bg-ink px-[9px] text-[15px] font-bold text-void">
+    <span className={`flex items-center gap-2 whitespace-nowrap ${off ? 'opacity-30' : ''}`}>
+      <span className="flex h-[20px] items-center gap-[3px] rounded-[3px] border border-faint px-[6px] text-[11px] font-bold">
         {cap}
       </span>
-      {act && <span className="text-[19px] font-semibold">{act}</span>}
+      {act && <span className="text-muted">{act}</span>}
     </span>
   );
 }
@@ -52,16 +52,14 @@ export function KeyLegend({
   extras?: LegendExtra[];
 }) {
   return (
-    <div className="flex h-[58px] flex-none items-center gap-9 bg-panel px-8">
+    <div className="flex h-[36px] flex-none items-center gap-6 border-t border-line bg-panel px-4 text-[13px]">
       {SLOTS.map((slot) => (
         <Key key={slot} cap={CAP[slot]} act={actions[slot] ?? undefined} off={!actions[slot]} />
       ))}
       <span className="flex-1" />
-      {note && <span className="truncate text-[19px] font-semibold text-warn">{note}</span>}
+      {note && <span className="truncate font-semibold text-warn">{note}</span>}
       {extras?.map((x) => (
-        <span key={x.key} className="text-muted">
-          <Key cap={x.key} act={x.act} />
-        </span>
+        <Key key={x.key} cap={x.key} act={x.act} />
       ))}
     </div>
   );

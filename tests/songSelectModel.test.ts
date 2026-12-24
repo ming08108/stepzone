@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadLibraryFromFiles, type LibraryEntry } from '../src/io/songFiles';
 import { Difficulty } from '../src/song/difficulty';
-import { songKey } from '../src/app/favorites';
+import { favoritesOf, songKey, type Favorites } from '../src/app/favorites';
 import type { ChartScore } from '../src/app/scores';
 import {
   bpmText,
@@ -13,7 +13,9 @@ import {
   filterSort,
   isFavorite,
   jumpSection,
+  pinnedFavorites,
   sectionOf,
+  songHash,
   toggledFavorites,
   copyKeyOf,
   toSongVMs,
@@ -237,6 +239,15 @@ describe('virtualWindow', () => {
     expect(w.first).toBe(0);
   });
 
+  it('never cuts the first row, and shows the last one whole', () => {
+    for (let sel = 0; sel < 100; sel++) {
+      const { off } = virtualWindow(100, 450, sel, 44);
+      expect(Math.abs(off % 44)).toBe(0);
+      expect(sel * 44 + off).toBeGreaterThanOrEqual(0);
+      expect((sel + 1) * 44 + off).toBeLessThanOrEqual(450);
+    }
+  });
+
   it('does not scroll when everything fits', () => {
     const w = virtualWindow(3, 440, 1, 44);
     expect(w.off).toBe(0);
@@ -288,22 +299,81 @@ describe('songs with the same name', () => {
     expect(vms.map((s) => s.bests[3]?.percent)).toEqual([0.99, 0.7]);
   });
 
-  it('are favorited one at a time', () => {
-    const vms = toSongVMs([copy('Old', 8), copy('New', 11)], new Map(), {});
-    const favs = toggledFavorites(vms, vms[0], new Set());
-    expect(vms.map((s) => isFavorite(s, favs))).toEqual([true, false]);
-    expect(toggledFavorites(vms, vms[0], favs).size).toBe(0);
-  });
-
-  it('split a favorite saved by name before the second copy arrived', () => {
-    const vms = toSongVMs([copy('Old', 8), copy('New', 11)], new Map(), {});
-    const favs = toggledFavorites(vms, vms[0], new Set([vms[0].key]));
-    expect(vms.map((s) => isFavorite(s, favs))).toEqual([false, true]);
-  });
-
   it('list one folder once when two sources overlap', () => {
     const same = [copy('Old', 8, 'songs'), copy('Old', 8, 'pack')];
     expect(toSongVMs(same, new Map(), {})).toHaveLength(1);
+  });
+});
+
+describe('favorites', () => {
+  const vms = (entries: LibraryEntry[]) => toSongVMs(entries, new Map(), {});
+  const none = favoritesOf([]);
+  /** A simfile already read from `folder`; `meter` 11 has different steps. */
+  const read = async (folder: string, meter: number): Promise<LibraryEntry> => {
+    const text = ssc('Twin', '0=140', meter);
+    const steps = meter === 11 ? text.replace('1000', '1001') : text;
+    return (await loadLibraryFromFiles([fileAt(`${folder}/Twin/x.ssc`, steps)])).entries[0];
+  };
+  /** The same song as a catalog row whose simfile hasn't been read. */
+  const unread = (pack: string, hash?: string) =>
+    entryFromCatalog('s', {
+      dir: `${pack}/Twin`,
+      title: 'Twin',
+      artist: 'Artist Twin',
+      pack,
+      hash,
+    });
+  const stars = (rows: SongVM[], favs: Favorites) => rows.map((s) => isFavorite(s, favs));
+
+  it('mark one of two songs with the same name', async () => {
+    const rows = vms([await read('Old', 8), await read('New', 11)]);
+    const favs = toggledFavorites(rows, rows[0], none);
+    expect(stars(rows, favs)).toEqual([true, false]);
+    expect(toggledFavorites(rows, rows[0], favs).size).toBe(0);
+  });
+
+  it('stay on one song when another with its name is added later', async () => {
+    const old = await read('Old', 8);
+    const favs = toggledFavorites(vms([old]), vms([old])[0], none);
+    expect(stars(vms([old, await read('New', 11), unread('Third')]), favs)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it('follow the charts to another folder', async () => {
+    const [before] = vms([await read('Old', 8)]);
+    const favs = toggledFavorites([before], before, none);
+    const moved = await read('Renamed', 8);
+    expect(stars(vms([moved, unread('Cached', songHash(moved)!)]), favs)).toEqual([true, true]);
+  });
+
+  it('go by folder until the simfile is read, then by charts', async () => {
+    const rows = vms([unread('Old'), unread('New')]);
+    const favs = toggledFavorites(rows, rows[0], none);
+    expect(stars(rows, favs)).toEqual([true, false]);
+    expect(pinnedFavorites(rows, favs)).toBe(favs);
+    const opened = vms([await read('Old', 8), unread('New')]);
+    const pinned = pinnedFavorites(opened, favs);
+    expect(pinned.get(opened[0].key)![0].hash).toBe(songHash(opened[0].entry));
+    expect(stars(opened, pinned)).toEqual([true, false]);
+    expect(pinnedFavorites(opened, pinned)).toBe(pinned);
+  });
+
+  it('saved by name alone settle on the only song with that name', async () => {
+    const old = await read('Old', 8);
+    const [only] = vms([old]);
+    const pinned = pinnedFavorites([only], favoritesOf([{ name: only.key }]));
+    expect(stars(vms([old, await read('New', 11)]), pinned)).toEqual([true, false]);
+  });
+
+  it('saved by name alone cover every copy until removed from one', () => {
+    const rows = vms([unread('Old'), unread('New')]);
+    const byName = favoritesOf([{ name: rows[0].key }]);
+    expect(pinnedFavorites(rows, byName)).toBe(byName);
+    expect(stars(rows, byName)).toEqual([true, true]);
+    expect(stars(rows, toggledFavorites(rows, rows[0], byName))).toEqual([false, true]);
   });
 });
 

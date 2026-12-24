@@ -23,6 +23,7 @@ const ExperimentsDashboard = lazy(() =>
 import { BgConvertBadge } from './BgConvertBadge';
 import { RawGamepadHint } from './RawGamepadHint';
 import type { PlayRequest } from './playRequest';
+import type { Tab } from './TopBar';
 import { flushQueue } from '../net/leaderboard';
 import { consumeFollow, roomState, subscribeRoom, takeRoomForPlay } from './roomStore';
 
@@ -54,6 +55,14 @@ export function App() {
     return 'menu';
   });
   const [req, setReq] = useState<PlayRequest | null>(null);
+  /** Where Settings goes back to. */
+  const [settingsFrom, setSettingsFrom] = useState<'menu' | 'playoptions'>('menu');
+  /** A song select panel picked from Settings' top bar. */
+  const [openTab, setOpenTab] = useState<Tab>();
+  // Good for one visit: coming back from a race must not reopen it.
+  useEffect(() => {
+    if (view !== 'menu') setOpenTab(undefined);
+  }, [view]);
 
   // Retry leaderboard submissions parked while offline (net/leaderboard).
   useEffect(() => {
@@ -101,6 +110,11 @@ export function App() {
           });
           setView('play');
         }}
+        onSettings={(chart) => {
+          setReq((r) => (r ? { ...r, chart } : r));
+          setSettingsFrom('playoptions');
+          setView('options');
+        }}
         onBack={() => setView('menu')}
       />
     );
@@ -119,7 +133,12 @@ export function App() {
   } else if (view === 'options') {
     body = (
       <Options
-        onBack={() => setView('menu')}
+        backTo={settingsFrom === 'menu' ? 'Back to songs' : 'Back to play options'}
+        onBack={() => setView(settingsFrom)}
+        onTab={(tab) => {
+          setOpenTab(tab);
+          setView('menu');
+        }}
         onCalibrate={() => setView('calibrate')}
         onBenchmark={() => setView('benchmark')}
         onInputTest={() => setView('inputtest')}
@@ -164,13 +183,17 @@ export function App() {
   } else {
     body = (
       <SongSelect
+        open={openTab}
         onPlay={(r) => {
           setReq(r);
           // Everyone goes through PLAYER OPTIONS — room guests included
           // (they pick their own difficulty there before readying up).
           setView('playoptions');
         }}
-        onOptions={() => setView('options')}
+        onOptions={() => {
+          setSettingsFrom('menu');
+          setView('options');
+        }}
       />
     );
   }
