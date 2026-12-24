@@ -1,26 +1,19 @@
 /**
- * The bar across the top of Songs and Settings: where you are, and everywhere
- * else you can go. Always visible, so nothing important lives behind a button
- * you have to know about.
+ * The bar across the top of song select: search, and a button for each thing
+ * that isn't picking a song. Always visible, so nothing important hides behind
+ * a key you have to know about.
  */
+import { Button } from './kit';
 import type { ReactNode } from 'react';
 
-export const TABS = [
-  ['songs', 'Songs'],
+export const MENU = [
   ['party', 'Multiplayer'],
   ['folders', 'Song folders'],
   ['settings', 'Settings'],
 ] as const;
-export type Tab = (typeof TABS)[number][0];
+export type MenuItem = (typeof MENU)[number][0];
 
-const ICON: Record<Tab, ReactNode> = {
-  songs: (
-    <>
-      <path d="M6 12.5V3l7.5-1.5V11" />
-      <circle cx="4" cy="12.5" r="2" />
-      <circle cx="11.5" cy="11" r="2" />
-    </>
-  ),
+const ICON: Record<MenuItem, ReactNode> = {
   party: (
     <>
       <circle cx="6" cy="5" r="2.5" />
@@ -34,60 +27,47 @@ const ICON: Record<Tab, ReactNode> = {
 };
 
 export function TopBar({
-  at,
   cursor = null,
   badge,
   onPick,
   children,
 }: {
-  at: Tab;
-  /** The tab the pad is on, when the bar has the pad. */
-  cursor?: Tab | null;
-  /** A short state next to a tab, e.g. "in a room". */
-  badge?: Partial<Record<Tab, string>>;
-  onPick: (tab: Tab) => void;
+  /** The button the pad is on, when the bar has the pad. */
+  cursor?: MenuItem | null;
+  /** A short state next to a button, e.g. "In a room". */
+  badge?: Partial<Record<MenuItem, string>>;
+  onPick: (item: MenuItem) => void;
   children?: ReactNode;
 }) {
   return (
-    <div
-      data-nav-bar
-      className="flex h-[48px] flex-none items-stretch border-b border-line bg-panel"
-    >
-      <div className="score flex w-[232px] items-center px-4 text-[21px] tracking-[-0.01em]">
-        Stepzone
-      </div>
-      <nav className="flex">
-        {TABS.map(([id, label]) => (
-          <button
-            key={id}
-            tabIndex={-1}
-            // A mouse click must not leave a focus ring behind once the pad takes over.
-            onMouseDown={(e) => e.preventDefault()}
-            aria-current={id === at ? 'page' : undefined}
-            onClick={() => onPick(id)}
-            className={`relative flex items-center gap-2 px-4 font-semibold ${
-              id === cursor ? 'cursor-row' : id === at ? '' : 'text-muted hover:text-ink'
-            }`}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              aria-hidden
-            >
-              {ICON[id]}
-            </svg>
-            {label}
-            {badge?.[id] && <span className="text-[13px] text-good">{badge[id]}</span>}
-            {id === at && <span className="absolute inset-x-3 bottom-0 h-[2px] bg-accent" />}
-          </button>
-        ))}
-      </nav>
+    <div className="flex h-[48px] flex-none items-center gap-2 border-b border-line bg-panel px-4">
+      <div className="score w-[min(216px,18%)] text-[21px] tracking-[-0.01em]">Stepzone</div>
+      {children}
       <span className="flex-1" />
-      <div className="flex items-center gap-4 pr-4">{children}</div>
+      {MENU.map(([id, label]) => (
+        <Button
+          key={id}
+          tabIndex={-1}
+          // A mouse click must not leave a focus ring behind once the pad takes over.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(id)}
+          className={id === cursor ? 'cursor-row' : ''}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            aria-hidden
+          >
+            {ICON[id]}
+          </svg>
+          {label}
+          {badge?.[id] && <span className="text-[13px] text-good">{badge[id]}</span>}
+        </Button>
+      ))}
     </div>
   );
 }

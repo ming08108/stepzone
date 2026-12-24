@@ -63,7 +63,7 @@ Select** for actions. So:
   Select opens the sidebar instead (sort, level range, letter jump, random,
   favorite, lists, packs) and pressing it again returns to the list. The sidebar
   opens on the active list; ◀ jumps to its first row, and ▲ from there reaches
-  the top bar (songs, multiplayer, song folders, settings).
+  the top bar (settings, song folders, multiplayer).
 - **Don't strand actions on a screen with no free button.** If the arrows and
   Start/Select are spoken for, the action becomes a row in the sidebar (or in the
   options list), not a 7th binding that doesn't exist.

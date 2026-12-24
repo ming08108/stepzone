@@ -169,7 +169,7 @@ try {
       codeLdur || 'none',
     );
 
-    // 2. BRAVO joins from SONG SELECT: the top bar's Multiplayer tab opens the
+    // 2. BRAVO joins from SONG SELECT: the top bar's Multiplayer button opens the
     //    party bar → Join with a code → press the 6 arrows.
     await bravo.keyboard.press('Escape'); // song list → sidebar, on "All songs"
     await bravo.keyboard.press('ArrowLeft'); // → the first sidebar row

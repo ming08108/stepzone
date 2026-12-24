@@ -528,7 +528,7 @@ export function PlayerOptions({
         {!versus && <Button onClick={openSettings}>All settings</Button>}
       </TitleBar>
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-[340px] flex-none flex-col border-r border-line bg-panel py-3">
+        <div className="flex w-[min(340px,30%)] flex-none flex-col border-r border-line bg-panel py-3">
           <div
             className={`mx-4 mb-3 flex-none rounded-[4px] ${at === 'diff' ? 'outline-2 outline-offset-3 outline-ink' : ''}`}
           >
@@ -634,7 +634,7 @@ export function PlayerOptions({
           </div>
         </div>
 
-        <div className="flex w-[300px] flex-none flex-col gap-4 border-l border-line bg-panel p-4">
+        <div className="flex w-[min(300px,24%)] flex-none flex-col gap-4 border-l border-line bg-panel p-4">
           <div>
             <div className="line-clamp-3 text-[19px] leading-[1.2] font-bold">
               {song.displayFullTitle || 'Untitled'}
@@ -658,7 +658,7 @@ export function PlayerOptions({
             tabIndex={-1}
             onClick={go}
             disabled={startDisabled}
-            className="h-[42px]! text-[16px]"
+            className="h-[36px]! text-[15px]"
           >
             {startLabel}
           </Button>

@@ -14,9 +14,11 @@ import { CLEAR_COLOR, CLEAR_LABEL, clearState } from './songSelectUi';
 
 export const ROW_H = 34;
 
-// Header and rows share one grid. Plays and percentages need the wider one.
+// Header and rows share one grid: the artist, then plays and percentages, show
+// as the room for them does.
 const COLUMNS =
-  'grid items-center gap-x-3 px-4 whitespace-nowrap grid-cols-[8px_minmax(0,5fr)_minmax(0,3fr)_62px_40px_140px] @min-[860px]:grid-cols-[8px_minmax(0,5fr)_minmax(0,3fr)_62px_96px_40px_150px]';
+  'grid items-center gap-x-3 px-4 whitespace-nowrap grid-cols-[8px_minmax(0,1fr)_62px_40px_140px] @min-[560px]:grid-cols-[8px_minmax(0,5fr)_minmax(0,3fr)_62px_40px_140px] @min-[860px]:grid-cols-[8px_minmax(0,5fr)_minmax(0,3fr)_62px_96px_40px_150px]';
+const MEDIUM = 'hidden @min-[560px]:block';
 const WIDE = 'hidden @min-[860px]:block';
 
 export function SongTableHeader({
@@ -47,7 +49,7 @@ export function SongTableHeader({
     >
       <span />
       {column('title', 'Title', 'text-left')}
-      {column('artist', 'Artist', 'text-left')}
+      {column('artist', 'Artist', `text-left ${MEDIUM}`)}
       {column('bpm', 'BPM', 'text-right')}
       {column('best', 'Best', 'text-left')}
       {column('plays', 'Plays', `text-right ${WIDE}`)}
@@ -118,7 +120,7 @@ export const SongRow = memo(function SongRow({
           <span className="max-w-[45%] flex-none truncate text-[12px] text-warn">{vm.pack}</span>
         )}
       </span>
-      <span className="truncate text-muted">{vm.artist}</span>
+      <span className={`truncate text-muted ${MEDIUM}`}>{vm.artist}</span>
       <span className="text-right text-muted">{vm.bpm}</span>
       <span className="flex gap-2">
         {best && (

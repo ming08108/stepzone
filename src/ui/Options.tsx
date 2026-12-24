@@ -14,7 +14,7 @@ import { DANCER_MODELS } from '../render/dancerModels';
 import { ControlsPane, usePads } from './ControlsPane';
 import { TimingBar } from './hud/PlayHud';
 import { JUDGMENT_TIERS } from './judgmentTiers';
-import { Button, Choice, Heading, Screen } from './kit';
+import { Button, Choice, Heading, Screen, TitleBar } from './kit';
 import { KeyLegend } from './KeyLegend';
 import { PartyBar } from './PartyBar';
 import {
@@ -26,7 +26,6 @@ import {
   withSpeedType,
 } from './playOptionsUi';
 import { useSettings } from './SettingsContext';
-import { TopBar, type Tab } from './TopBar';
 import { useMenuNav } from './useMenuNav';
 
 const SECTIONS = ['Gameplay', 'Timing', 'Controls', 'Display', 'Profile'] as const;
@@ -48,7 +47,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function Row({ label, help, children }: { label: string; help?: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-[48px] items-center gap-8 border-b border-raised py-2">
-      <div className="w-[330px] flex-none">
+      <div className="w-[min(330px,36%)] flex-none">
         <div className="font-semibold">{label}</div>
         {help && <Help>{help}</Help>}
       </div>
@@ -378,7 +377,6 @@ function ProfilePane() {
 export function Options({
   backTo,
   onBack,
-  onTab,
   onCalibrate,
   onBenchmark,
   onInputTest,
@@ -386,7 +384,6 @@ export function Options({
   /** What SELECT does, in words. */
   backTo: string;
   onBack: () => void;
-  onTab: (tab: Tab) => void;
   onCalibrate: () => void;
   onBenchmark: () => void;
   onInputTest: () => void;
@@ -398,13 +395,11 @@ export function Options({
 
   return (
     <Screen>
-      <TopBar at="settings" onPick={(tab) => tab !== 'settings' && onTab(tab)}>
-        <Button onClick={onBack}>{backTo}</Button>
-      </TopBar>
+      <TitleBar title="Settings" back={backTo} onBack={onBack} />
       <div className="flex min-h-0 flex-1">
         <div
           data-nav-group
-          className="flex w-[232px] flex-none flex-col border-r border-line bg-panel py-3"
+          className="flex w-[min(232px,20%)] flex-none flex-col border-r border-line bg-panel py-3"
         >
           {SECTIONS.map((s) => (
             <button

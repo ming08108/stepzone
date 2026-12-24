@@ -24,25 +24,39 @@ import { useSettings } from './SettingsContext';
 
 const SIZE: Record<UiSize, number> = { small: 0.88, medium: 1, large: 1.25 };
 
+interface Win {
+  /** The page, in css px: shrinks as the browser zooms in. */
+  w: number;
+  h: number;
+  /** The window's width, which browser zoom doesn't touch. */
+  outerW: number;
+}
+
 /**
  * CSS zoom for the menus. They are laid out for 1600×900 and grow with bigger
  * windows; smaller ones keep the text size and give up empty space instead,
- * down to the 1280×720 the layouts need.
+ * down to the 960×540 the layouts need.
+ *
+ * The growth goes by the window rather than the page: a page-based one would
+ * shrink exactly as much as the browser's own zoom enlarges, and cancel it.
  */
-export function uiZoom(w: number, h: number, size: UiSize): number {
-  const fits = Math.min(w / 1280, h / 720);
-  return Math.min(3, fits, Math.max(1, Math.min(w / 1600, h / 900)) * SIZE[size]);
+export function uiZoom({ w, h, outerW }: Win, size: UiSize): number {
+  const browserZoom = outerW > 0 ? outerW / w : 1;
+  const grown = Math.max(1, Math.min((w * browserZoom) / 1600, (h * browserZoom) / 900));
+  return Math.min(3, w / 960, h / 540, grown * SIZE[size]);
 }
+
+const windowSize = (): Win => ({ w: innerWidth, h: innerHeight, outerW: outerWidth });
 
 export function useUiZoom(): number {
   const { settings } = useSettings();
-  const [win, setWin] = useState({ w: innerWidth, h: innerHeight });
+  const [win, setWin] = useState(windowSize);
   useEffect(() => {
-    const on = () => setWin({ w: innerWidth, h: innerHeight });
+    const on = () => setWin(windowSize());
     window.addEventListener('resize', on);
     return () => window.removeEventListener('resize', on);
   }, []);
-  return uiZoom(win.w, win.h, settings.uiSize);
+  return uiZoom(win, settings.uiSize);
 }
 
 export function Screen({

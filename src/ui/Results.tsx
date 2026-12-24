@@ -173,7 +173,7 @@ export function Results({
       </div>
 
       <div className="flex min-h-0 flex-1 gap-8 overflow-hidden px-6 pt-6">
-        <div className="flex w-[301px] flex-none flex-col gap-4">
+        <div className="flex w-[min(301px,28%)] flex-none flex-col gap-4">
           <div>
             <div
               className="score text-[84px] leading-[0.82]"
@@ -265,7 +265,7 @@ export function Results({
         </div>
 
         {!room && (
-          <div className="flex w-[280px] flex-none flex-col gap-5">
+          <div className="flex w-[min(280px,24%)] flex-none flex-col gap-5">
             {attempts.length > 1 && (
               <div>
                 <Heading>Your last {attempts.length} plays</Heading>

@@ -79,7 +79,7 @@ import {
   type CollectionRow,
 } from './songSelectUi';
 import { SongSidebar, type OptionRow } from './SongSidebar';
-import { TABS, TopBar, type Tab } from './TopBar';
+import { MENU, TopBar, type MenuItem } from './TopBar';
 import { useGamepadKeys } from './useGamepadKeys';
 
 /** Let the cursor rest this long before reading a song's folder. */
@@ -129,7 +129,7 @@ interface View {
   /** Sidebar cursor (row id). */
   side: string;
   /** Top bar cursor. */
-  tab: Tab;
+  button: MenuItem;
 }
 
 const TOP = { uid: null, index: 0 };
@@ -143,18 +143,15 @@ let savedView: View = {
   sel: TOP,
   pane: 'list',
   side: 'all',
-  tab: 'settings',
+  button: 'settings',
 };
 /** Where you were in each collection, so browsing packs doesn't lose your place. */
 const savedSel = new Map<string, View['sel']>();
 
 export function SongSelect({
-  open,
   onPlay,
   onOptions,
 }: {
-  /** Arrive with this tab's panel open (picked from another screen). */
-  open?: Tab;
   onPlay: (r: PlayRequest) => void;
   onOptions: () => void;
 }) {
@@ -173,7 +170,7 @@ export function SongSelect({
   const [favs, setFavs] = useState(loadFavorites);
   const [dragging, setDragging] = useState(false);
   const [folderError, setFolderError] = useState('');
-  const [foldersOpen, setFoldersOpen] = useState(open === 'folders');
+  const [foldersOpen, setFoldersOpen] = useState(false);
   const [suggested, setSuggested] = useState<string | null>(null);
   /** The section just jumped to, shown large for a moment. */
   const [jumpedTo, setJumpedTo] = useState<string | null>(null);
@@ -181,7 +178,7 @@ export function SongSelect({
   // Summoned: idle, the bar shows Host / Join; otherwise START and SELECT act
   // on the room instead of the songs.
   const [partyOpen, setPartyOpen] = useState(
-    () => open === 'party' || (joinCode !== undefined && roomState().k === 'idle'),
+    () => joinCode !== undefined && roomState().k === 'idle',
   );
   const [namePromptOpen, setNamePromptOpen] = useState(
     () => shouldPromptForName() && joinCode === undefined,
@@ -469,11 +466,11 @@ export function SongSelect({
     },
   ];
 
-  const openTab = (tab: Tab) => {
-    update({ pane: 'list', tab });
-    if (tab === 'party') setPartyOpen(true);
-    else if (tab === 'folders') openFolders();
-    else if (tab === 'settings') onOptions();
+  const openMenu = (button: MenuItem) => {
+    update({ pane: 'list', button });
+    if (button === 'party') setPartyOpen(true);
+    else if (button === 'folders') openFolders();
+    else if (button === 'settings') onOptions();
   };
 
   const runOption = (row: OptionRow) => (row.activate ?? (() => row.adjust?.(1)))();
@@ -486,9 +483,9 @@ export function SongSelect({
   const moveSide = (dir: 1 | -1, repeat: boolean) => {
     const n = sideIds.length;
     const i = sideIds.indexOf(view.side) + dir;
-    // The menu bar sits between the last row and the first.
+    // The top bar sits between the last row and the first.
     if (i < 0 || i >= n) {
-      if (!repeat) update({ pane: 'top', tab: 'settings' });
+      if (!repeat) update({ pane: 'top', button: 'settings' });
       return;
     }
     const target = collections.find((c) => c.id === sideIds[i]);
@@ -532,12 +529,12 @@ export function SongSelect({
     const role = menuRole(e);
     if (pane === 'top' && role) {
       e.preventDefault();
-      const i = TABS.findIndex(([id]) => id === view.tab);
+      const i = MENU.findIndex(([id]) => id === view.button);
       if (role === 'left' || role === 'right') {
-        const next = TABS[i + (role === 'right' ? 1 : -1)];
-        if (next) update({ tab: next[0] });
+        const next = MENU[i + (role === 'right' ? 1 : -1)];
+        if (next) update({ button: next[0] });
       } else if (e.repeat) return;
-      else if (role === 'confirm') openTab(view.tab);
+      else if (role === 'confirm') openMenu(view.button);
       else if (role === 'down') update({ pane: 'side', side: options[0].id });
       else if (role === 'back') update({ pane: 'list' });
       return;
@@ -636,12 +633,12 @@ export function SongSelect({
       ? {
           updown: 'Down to the sidebar',
           leftright: 'Move',
-          start: `Open ${TABS.find(([id]) => id === view.tab)?.[1].toLowerCase()}`,
+          start: `Open ${MENU.find(([id]) => id === view.button)?.[1].toLowerCase()}`,
           select: 'Back to songs',
         }
       : pane === 'side'
         ? {
-            updown: 'Move, menu bar at the top',
+            updown: 'Move, settings at the top',
             leftright: sideRow ? sideRow.adjust && 'Change' : 'Filters or songs',
             start: sideRow ? (sideRow.verb ?? 'Change') : 'Show songs',
             select: 'Back to songs',
@@ -679,10 +676,9 @@ export function SongSelect({
       }}
     >
       <TopBar
-        at="songs"
-        cursor={pane === 'top' ? view.tab : null}
-        badge={room ? { party: 'in a room' } : undefined}
-        onPick={openTab}
+        cursor={pane === 'top' ? view.button : null}
+        badge={room ? { party: 'In a room' } : undefined}
+        onPick={openMenu}
       >
         <input
           ref={searchRef}
@@ -690,7 +686,7 @@ export function SongSelect({
           value={search}
           onChange={(e) => update({ search: e.target.value, sel: TOP })}
           placeholder={`Search ${songs.length.toLocaleString()} songs, artists and packs`}
-          className="h-[32px] w-[308px] rounded-[4px] border border-line bg-base px-3 outline-none placeholder:text-faint focus:border-faint"
+          className="h-[32px] w-[min(308px,30%)] rounded-[4px] border border-line bg-base px-3 outline-none placeholder:text-faint focus:border-faint"
         />
       </TopBar>
 

@@ -74,7 +74,7 @@ export function SongInspector({
   const art = entry?.bannerUrl;
 
   return (
-    <div className="flex w-[340px] flex-none flex-col border-l border-line bg-panel">
+    <div className="flex w-[min(340px,26.6%)] flex-none flex-col border-l border-line bg-panel">
       <div
         className="h-[106px] flex-none bg-cover bg-center"
         style={{ backgroundImage: art ? `url(${art})` : artGradient(vm?.title ?? '') }}
