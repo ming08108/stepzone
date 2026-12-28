@@ -207,6 +207,11 @@ export class GameSession {
     return this.clock.songSecondsNow();
   }
 
+  /** Whether a column is pressed right now (the step pad's lit edges). */
+  isHeld(track: number): boolean {
+    return this.held[track] ?? false;
+  }
+
   /** True when this session is replaying a recorded log rather than taking live
    *  input — the UI ignores its own press/release and suppresses scoring. */
   get isReplay(): boolean {

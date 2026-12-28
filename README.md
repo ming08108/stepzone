@@ -28,6 +28,9 @@ top bar. In Chromium browsers every folder is remembered,
 so the library reloads on the next visit after a single keypress re-grant
 (pick "Allow on every visit" in the prompt to make it fully automatic).
 
+A step pad to the right of the arrows shows which panels to step on: each one
+fills as its note comes in. Turn it off under Play options, **Step pad**.
+
 Play with <kbd>←</kbd> <kbd>↓</kbd> <kbd>↑</kbd> <kbd>→</kbd> (or D F J K), or a
 gamepad / dance pad. Every menu works from a pad alone: four arrows, START and
 SELECT. Hold an arrow to scroll, press SELECT on the song list for packs,

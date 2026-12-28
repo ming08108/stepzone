@@ -6,7 +6,7 @@
  * Drawn for a 1920×1080 stage and zoomed to the window. All text sits on a
  * solid panel — song videos can be any colour.
  */
-import { memo, useMemo, type CSSProperties } from 'react';
+import { memo, useMemo, type CSSProperties, type ReactNode } from 'react';
 import type { ChartStats } from '../../analysis/chartStats';
 import type { HudDensity, NoteSkin } from '../../game/playOptions';
 import { TapNoteScore } from '../../notes/noteTypes';
@@ -145,6 +145,7 @@ export function PlayHud({
   fps,
   viewport,
   onFullscreen,
+  stepPad,
 }: {
   song: Song;
   chart: Steps;
@@ -161,6 +162,8 @@ export function PlayHud({
   fps: number;
   viewport: { w: number; h: number };
   onFullscreen: () => void;
+  /** The dance pad, under the score panel. */
+  stepPad?: ReactNode;
 }) {
   const stats = useMemo(() => chartStatsOf(song, chart), [song, chart]);
   const m = fieldMetrics(viewport.w, viewport.h, numTracks, skin, reverse);
@@ -212,54 +215,57 @@ export function PlayHud({
       )}
 
       <div
-        className="absolute top-[36px] flex flex-col gap-4 rounded-[6px] bg-base/85 p-5 text-[18px]"
+        className="absolute top-[36px] bottom-[74px] flex flex-col gap-5"
         style={{ zoom: size, left: columnLeft / size, width: columnWidth / size }}
       >
-        <div>
-          <div className="score flex items-baseline justify-between leading-[0.9]">
-            <span className="text-[64px]">
-              {percent.toFixed(2)}
-              <span className="text-[32px]">%</span>
-            </span>
-            <span className="text-[52px]" style={{ color: gradeColor(t.score?.grade ?? '') }}>
-              {t.score?.grade}
-            </span>
-          </div>
-          <div className="mt-2 text-muted">
-            {pbPercent === null ? (
-              'No best on this chart yet'
-            ) : delta === null ? (
-              `Your best is ${(pbPercent * 100).toFixed(2)}%`
-            ) : (
-              <>
-                <span className={`font-bold ${delta >= 0 ? 'text-good' : 'text-warn'}`}>
-                  {delta >= 0 ? '+' : ''}
-                  {delta.toFixed(2)}
-                </span>{' '}
-                against your best
-              </>
-            )}
-          </div>
-        </div>
-
-        <TimingBar recentMs={t.recentMs} meanMs={t.meanMs} />
-
-        {full && (
-          <div className="leading-[1.5]">
-            {TALLY_ORDER.map((tns) => (
-              <div key={tns} className="flex justify-between">
-                <span className="font-semibold" style={{ color: A3_JUDGMENT[tns]?.color }}>
-                  {A3_JUDGMENT[tns]?.label}
-                </span>
-                <span className="font-bold">{t.counts[tns] ?? 0}</span>
-              </div>
-            ))}
-            <div className="mt-1 flex justify-between border-t border-line pt-1">
-              <span className="text-muted">Max combo</span>
-              <span className="font-bold">{t.maxCombo}</span>
+        <div className="flex flex-none flex-col gap-4 rounded-[6px] bg-base/85 p-5 text-[18px]">
+          <div>
+            <div className="score flex items-baseline justify-between leading-[0.9]">
+              <span className="text-[64px]">
+                {percent.toFixed(2)}
+                <span className="text-[32px]">%</span>
+              </span>
+              <span className="text-[52px]" style={{ color: gradeColor(t.score?.grade ?? '') }}>
+                {t.score?.grade}
+              </span>
+            </div>
+            <div className="mt-2 text-muted">
+              {pbPercent === null ? (
+                'No best on this chart yet'
+              ) : delta === null ? (
+                `Your best is ${(pbPercent * 100).toFixed(2)}%`
+              ) : (
+                <>
+                  <span className={`font-bold ${delta >= 0 ? 'text-good' : 'text-warn'}`}>
+                    {delta >= 0 ? '+' : ''}
+                    {delta.toFixed(2)}
+                  </span>{' '}
+                  against your best
+                </>
+              )}
             </div>
           </div>
-        )}
+
+          <TimingBar recentMs={t.recentMs} meanMs={t.meanMs} />
+
+          {full && (
+            <div className="leading-[1.5]">
+              {TALLY_ORDER.map((tns) => (
+                <div key={tns} className="flex justify-between">
+                  <span className="font-semibold" style={{ color: A3_JUDGMENT[tns]?.color }}>
+                    {A3_JUDGMENT[tns]?.label}
+                  </span>
+                  <span className="font-bold">{t.counts[tns] ?? 0}</span>
+                </div>
+              ))}
+              <div className="mt-1 flex justify-between border-t border-line pt-1">
+                <span className="text-muted">Max combo</span>
+                <span className="font-bold">{t.maxCombo}</span>
+              </div>
+            </div>
+          )}
+        </div>
+        {stepPad}
       </div>
 
       <div

@@ -67,6 +67,7 @@ export type HudDensity = (typeof HUD_DENSITIES)[number];
  * | reverse           | reverse             | reverse         |
  * | bgMode            | bgMode              | bgMode          |
  * | noteSkin          | noteSkin            | noteSkin        |
+ * | stepPad           | stepPad             | stepPad         |
  */
 export interface PlayOptions {
   /** 'C' = constant (CMod), 'X' = BPM multiple (XMod), 'M' = max-BPM (MMod). */
@@ -89,6 +90,8 @@ export interface PlayOptions {
   noteSkin: NoteSkin;
   /** How much of the in-play HUD to show beside the field. */
   hudDensity: HudDensity;
+  /** Show the dance pad beside the field, lighting the panels to step on. */
+  stepPad: boolean;
 }
 
 export const DEFAULT_PLAY_OPTIONS: PlayOptions = {
@@ -102,4 +105,5 @@ export const DEFAULT_PLAY_OPTIONS: PlayOptions = {
   bgMode: 'dim',
   noteSkin: 'arcade',
   hudDensity: 'full',
+  stepPad: true,
 };

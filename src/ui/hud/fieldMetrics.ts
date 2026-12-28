@@ -41,8 +41,7 @@ export function fieldMetrics(
   const colW = LANE_W * ds;
   const fieldWidth = numTracks * colW;
   // ddrA3Skin.fieldLeft / simplyLoveSkin.fieldLeft (non-bare).
-  const fieldLeft =
-    skin === 'arcade' ? Math.max(24 * ds, 0.22 * width - fieldWidth / 2) : (width - fieldWidth) / 2;
+  const fieldLeft = skin === 'arcade' ? Math.max(24 * ds, 0.22 * width - fieldWidth / 2) : 48 * ds;
   const off = RECEPTOR_OFFSET[skin] * ds;
   return {
     ds,

@@ -368,6 +368,15 @@ export function PlayerOptions({
       adjust: (dir) => update({ hudDensity: cycle(HUD_DENSITIES, settings.hudDensity, dir) }),
     },
     {
+      id: 'steppad',
+      label: 'Step pad',
+      // In a race the rival's field is where the pad would go.
+      disabled: versus,
+      value: settings.stepPad ? 'On' : 'Off',
+      changed: settings.stepPad !== d.stepPad,
+      adjust: () => update({ stepPad: !settings.stepPad }),
+    },
+    {
       id: 'preview',
       label: 'Preview',
       value: loop.on ? 'Your loop' : previewAt === 'hardest' ? 'Hardest part' : 'Opening',
@@ -411,6 +420,7 @@ export function PlayerOptions({
       bgMode: d.bgMode,
       noteSkin: d.noteSkin,
       hudDensity: d.hudDensity,
+      stepPad: d.stepPad,
       ...(isGuest ? null : { musicRate: d.musicRate }),
     });
   rows.push(

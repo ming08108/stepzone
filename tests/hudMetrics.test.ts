@@ -29,9 +29,9 @@ describe('fieldMetrics mirrors the GPU field layout', () => {
     expect(rev.receptorY).toBeCloseTo(720 - 118);
   });
 
-  it('itg centres the field and uses its own receptor offset', () => {
+  it('itg starts the field 48 in from the left and uses its own receptor offset', () => {
     const m = fieldMetrics(1920, 1080, 4, 'itg', false);
-    expect(m.fieldLeft).toBeCloseTo((1920 - m.fieldWidth) / 2);
+    expect(m.fieldLeft).toBeCloseTo(48 * 1.5);
     expect(m.receptorY).toBeCloseTo(78 * 1.5);
   });
 

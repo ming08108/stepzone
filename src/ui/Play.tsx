@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react';
 import { GameSession } from '../game/session';
 import { Judge } from '../gameplay/judge';
 import { DEFAULT_WINDOWS } from '../gameplay/windows';
@@ -21,9 +28,12 @@ import { useControls } from './useControls';
 import { useSettings } from './SettingsContext';
 import { PlayHud, QuitHint } from './hud/PlayHud';
 import { RaceBar } from './hud/RaceBar';
+import { StepPad } from './hud/StepPad';
+import { fieldMetrics } from './hud/fieldMetrics';
 import { useHudTelemetry } from './hud/useHudTelemetry';
 import { LoadingSplash } from './LoadingSplash';
 import { Button, useUiZoom } from './kit';
+import { difficultyColor } from './difficultyUi';
 import { Results, type Result } from './Results';
 import { copyKeyOf } from './songSelectModel';
 import { recordPlayOffsets } from '../app/offsetLog';
@@ -348,6 +358,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
       bgMode: settings.bgMode,
       noteSkin: settings.noteSkin,
       hudDensity: settings.hudDensity,
+      stepPad: settings.stepPad,
       practice: req.practice ?? null,
     });
     session.resize(canvas.clientWidth, canvas.clientHeight);
@@ -642,6 +653,19 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
     </>
   );
 
+  const stepPad = (className: string) =>
+    settings.stepPad && !req.versus ? (
+      <StepPad
+        sessionRef={sessionRef}
+        stepsType={req.chart.stepsType}
+        numTracks={numTracks}
+        musicRate={effRate}
+        visualOffsetMs={settings.visualOffsetMs}
+        className={className}
+      />
+    ) : null;
+  const field = fieldMetrics(viewport.w, viewport.h, numTracks, settings.noteSkin, false);
+
   return (
     <div ref={wrapRef} className="fixed inset-0 overflow-hidden bg-void font-display text-ink">
       {/* One canvas, one render: in versus the field draws BOTH players'
@@ -672,6 +696,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
           fps={fps}
           viewport={viewport}
           onFullscreen={toggleFullscreen}
+          stepPad={stepPad('min-h-0 w-full flex-initial')}
         />
       )}
 
@@ -690,6 +715,23 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
         >
           {playControls}
         </RaceBar>
+      )}
+
+      {/* Lined up with the side panel Simply Love draws, below its last line. */}
+      {phase === 'playing' && settings.noteSkin !== 'arcade' && (
+        <div
+          className="pointer-events-none absolute z-[3]"
+          style={
+            {
+              left: field.fieldRight + 40 * field.ds,
+              top: 222 * field.ds,
+              width: Math.min(240 * field.ds, viewport.w - field.fieldRight - 64 * field.ds),
+              '--armed': difficultyColor(difficultyToString(req.chart.difficulty)),
+            } as CSSProperties
+          }
+        >
+          {stepPad('block w-full')}
+        </div>
       )}
 
       {/* Simply Love draws names and scores itself. */}

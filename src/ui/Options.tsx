@@ -176,6 +176,20 @@ function GameplayPane() {
           onChange={(hudDensity) => update({ hudDensity })}
         />
       </Row>
+      <Row
+        label="Step pad"
+        help="A dance pad beside the arrows. Panels fill up as it gets time to step on them. Not shown in multiplayer."
+      >
+        <Choice
+          label="Step pad"
+          value={settings.stepPad ? 'on' : 'off'}
+          options={[
+            ['on', 'On'],
+            ['off', 'Off'],
+          ]}
+          onChange={(v) => update({ stepPad: v === 'on' })}
+        />
+      </Row>
     </Group>
   );
 }

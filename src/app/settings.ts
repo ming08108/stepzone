@@ -147,6 +147,7 @@ function sanitizeSettings(v: unknown): { settings: Settings; migrated: boolean }
       bgMode: pick(p.bgMode, BG_MODES, d.bgMode),
       noteSkin: pick(p.noteSkin, NOTE_SKINS, d.noteSkin),
       hudDensity: pick(p.hudDensity, HUD_DENSITIES, d.hudDensity),
+      stepPad: bool(p.stepPad, d.stepPad),
       dancerModel: pick(p.dancerModel, DANCER_MODEL_IDS, d.dancerModel),
       uiSize: pick(p.uiSize, UI_SIZES, d.uiSize),
     },
