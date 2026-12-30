@@ -29,7 +29,7 @@ export const ARROW_HALF = 40;
  */
 export interface NoteFieldConfig extends Pick<
   PlayOptions,
-  'scrollMode' | 'scrollValue' | 'reverse' | 'noteSkin'
+  'scrollMode' | 'scrollValue' | 'reverse' | 'noteSkin' | 'badStepWord'
 > {
   /** Peak BPM of the chart (drives MMod); see songMaxBpm() in render/scroll.ts. */
   songMaxBpm: number;

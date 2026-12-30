@@ -359,6 +359,7 @@ export function Play({ req, onExit }: { req: PlayRequest; onExit: () => void }) 
       noteSkin: settings.noteSkin,
       hudDensity: settings.hudDensity,
       stepPad: settings.stepPad,
+      badStepWord: settings.badStepWord,
       practice: req.practice ?? null,
     });
     session.resize(canvas.clientWidth, canvas.clientHeight);

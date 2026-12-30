@@ -55,7 +55,6 @@ import {
   type ScrollState,
 } from '../scroll';
 import { RECEPTOR_FLASH, type Feedback, type RenderMeta, type TapNoteStyle } from '../types';
-import type { NoteSkin } from '../../game/playOptions';
 import { GpuAtlas } from './atlas';
 import { GlyphBank } from './glyphs';
 import { GpuTimer } from './gpuTimer';
@@ -81,6 +80,7 @@ export type GpuFieldConfig = Pick<
   | 'columnAngles'
   | 'meta'
   | 'noteSkin'
+  | 'badStepWord'
 >;
 
 const DEFAULT_GPU_CONFIG: GpuFieldConfig = {
@@ -93,10 +93,11 @@ const DEFAULT_GPU_CONFIG: GpuFieldConfig = {
   columnAngles: [],
   meta: { title: '', subtitle: '', difficulty: '' },
   noteSkin: 'arcade',
+  badStepWord: 'aww',
 };
 
-function makeSkin(noteSkin: NoteSkin): GpuSkin {
-  return noteSkin === 'itg' ? new SimplyLoveGpuSkin() : new DdrA3GpuSkin();
+function makeSkin(c: Pick<GpuFieldConfig, 'noteSkin' | 'badStepWord'>): GpuSkin {
+  return c.noteSkin === 'itg' ? new SimplyLoveGpuSkin() : new DdrA3GpuSkin(c.badStepWord);
 }
 
 /** Per-view layout derived from that view's own column width — so the main
@@ -233,7 +234,7 @@ export class GpuNoteField {
     this.cfg = { ...DEFAULT_GPU_CONFIG, ...config };
     if (this.cfg.songMaxBpm <= 0) this.cfg.songMaxBpm = FALLBACK_MAX_BPM;
     if (this.cfg.columnAngles.length === 0) this.cfg.columnAngles = columnAnglesFor('', numTracks);
-    this.skin = makeSkin(this.cfg.noteSkin);
+    this.skin = makeSkin(this.cfg);
     this.media = new MediaLayer(device, format);
     this.timer = new GpuTimer(device);
     this.ensureAtlas();
@@ -424,9 +425,12 @@ export class GpuNoteField {
     if (patch.bgDim !== undefined) c.bgDim = Math.max(0, Math.min(1, patch.bgDim));
     if (patch.columnAngles !== undefined) c.columnAngles = patch.columnAngles;
     if (patch.meta !== undefined) c.meta = patch.meta;
-    if (patch.noteSkin !== undefined && patch.noteSkin !== c.noteSkin) {
-      c.noteSkin = patch.noteSkin;
-      this.skin = makeSkin(patch.noteSkin);
+    const noteSkin = patch.noteSkin ?? c.noteSkin;
+    const badStepWord = patch.badStepWord ?? c.badStepWord;
+    if (noteSkin !== c.noteSkin || badStepWord !== c.badStepWord) {
+      c.noteSkin = noteSkin;
+      c.badStepWord = badStepWord;
+      this.skin = makeSkin(c);
       this.atlas.clear(); // old skin's sprites; the new skin rebakes lazily
       this.glyphs.clear();
       this.lastDs = -1;

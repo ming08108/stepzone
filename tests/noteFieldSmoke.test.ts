@@ -69,10 +69,10 @@ describe('arcade (DDR A3) paint functions', () => {
       paintMineOrb(c, R, DS);
       paintMineArcs(c, R, DS);
       paintBoom(c, S, DS);
-      for (const key of Object.keys(A3_JUDGMENT)) {
+      for (const key of Object.keys(A3_JUDGMENT.aww)) {
         const tns = Number(key);
         const ink = JUDGMENT_INK[tns] ?? JUDGMENT_INK[TapNoteScore.W4];
-        paintJudgment(c, A3_JUDGMENT[tns].label, ink, 30, DS, 8, false);
+        paintJudgment(c, A3_JUDGMENT.aww[tns].label, ink, 30, DS, 8, false);
       }
     }).not.toThrow();
   });

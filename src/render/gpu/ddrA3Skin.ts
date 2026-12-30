@@ -11,9 +11,10 @@
  * rebuilds (dpr / 4K changes) and needs no constructor state.
  */
 
+import type { BadStepWord } from '../../game/playOptions';
 import type { Judge } from '../../gameplay/judge';
 import { NoteType, TapNoteScore } from '../../notes/noteTypes';
-import type { Feedback, TapNoteStyle } from '../types';
+import type { Feedback, JudgmentStyle, TapNoteStyle } from '../types';
 import {
   A3_EXPLOSION,
   A3_JUDGMENT,
@@ -96,6 +97,12 @@ export class DdrA3GpuSkin implements GpuSkin {
   private readonly noteSprites = new Map<string, AtlasRect | null>();
   // Reused opts for the per-note rotation push (avoids a `{rot}` alloc/note).
   private readonly rotOpt: QuadOpts = { rot: 0 };
+  /** Judgment lettering, with the player's word for a badly timed step. */
+  private readonly judgments: Record<number, JudgmentStyle>;
+
+  constructor(badStepWord: BadStepWord) {
+    this.judgments = A3_JUDGMENT[badStepWord];
+  }
   // Reused cropped-UV rect for the rising interior fill, so the per-note crop is a
   // few field writes rather than a fresh AtlasRect each frame.
   private readonly fillUV: AtlasRect = { u0: 0, v0: 0, u1: 0, v1: 0, w: 0, h: 0 };
@@ -559,7 +566,7 @@ export class DdrA3GpuSkin implements GpuSkin {
       c.fill();
     });
     if (!ray) return;
-    const j = A3_JUDGMENT[tns];
+    const j = this.judgments[tns];
     const [jr, jg, jb] = parseColor(j ? j.color : '#ffffff');
     const rr = s * (0.9 + 1.15 * k);
     const ww = s * 0.13 * fade;
@@ -595,7 +602,7 @@ export class DdrA3GpuSkin implements GpuSkin {
     if (!fb.lastJudgment) return;
     const age = now - fb.lastJudgment.atSeconds;
     const tns = fb.lastJudgment.tns;
-    const j = A3_JUDGMENT[tns];
+    const j = this.judgments[tns];
     if (!j || age < 0 || age >= JUDGMENT_LIFE) return;
     const ink = JUDGMENT_INK[tns] ?? JUDGMENT_INK[TapNoteScore.W4];
     const { ds } = ctx;
@@ -847,9 +854,9 @@ export class DdrA3GpuSkin implements GpuSkin {
       // Every judgment tier's lettering so no first "Great!"/"Miss" bakes.
       const jpx = 37 * ds;
       const jpad = 18 * ds;
-      for (const key of Object.keys(A3_JUDGMENT)) {
+      for (const key of Object.keys(this.judgments)) {
         const tns = Number(key);
-        const j = A3_JUDGMENT[tns];
+        const j = this.judgments[tns];
         const ink = JUDGMENT_INK[tns] ?? JUDGMENT_INK[TapNoteScore.W4];
         const tw = measureWidth(roundFont(jpx), j.label);
         if (tw === null) break; // no canvas (unit env) — nothing to bake

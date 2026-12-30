@@ -51,6 +51,10 @@ export type NoteSkin = (typeof NOTE_SKINS)[number];
 export const HUD_DENSITIES = ['full', 'lean'] as const;
 export type HudDensity = (typeof HUD_DENSITIES)[number];
 
+/** What the DDR A3 skin says for a badly timed step. */
+export const BAD_STEP_WORDS = ['aww', 'boo'] as const;
+export type BadStepWord = (typeof BAD_STEP_WORDS)[number];
+
 /**
  * Options that shape a play session. `Settings` extends this (adding the
  * persistence-only fields `bindings` and `renderer`), and `SessionConfig` in
@@ -68,6 +72,7 @@ export type HudDensity = (typeof HUD_DENSITIES)[number];
  * | bgMode            | bgMode              | bgMode          |
  * | noteSkin          | noteSkin            | noteSkin        |
  * | stepPad           | stepPad             | stepPad         |
+ * | badStepWord       | badStepWord         | badStepWord     |
  */
 export interface PlayOptions {
   /** 'C' = constant (CMod), 'X' = BPM multiple (XMod), 'M' = max-BPM (MMod). */
@@ -92,6 +97,8 @@ export interface PlayOptions {
   hudDensity: HudDensity;
   /** Show the dance pad beside the field, lighting the panels to step on. */
   stepPad: boolean;
+  /** The DDR A3 skin's word for a badly timed step. */
+  badStepWord: BadStepWord;
 }
 
 export const DEFAULT_PLAY_OPTIONS: PlayOptions = {
@@ -106,4 +113,5 @@ export const DEFAULT_PLAY_OPTIONS: PlayOptions = {
   noteSkin: 'arcade',
   hudDensity: 'full',
   stepPad: true,
+  badStepWord: 'aww',
 };

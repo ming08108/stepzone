@@ -172,7 +172,9 @@ export function PlayHud({
   const fieldLeft = m.fieldLeft / m.k;
   const fieldRight = m.fieldRight / m.k;
   const stageW = viewport.w / m.k;
-  const size = HUD_SIZE[useSettings().settings.uiSize];
+  const { uiSize, badStepWord } = useSettings().settings;
+  const size = HUD_SIZE[uiSize];
+  const judgments = A3_JUDGMENT[badStepWord];
   const columnLeft = Math.min(fieldRight + (full ? 220 : 60), stageW - 340 * size);
   const columnWidth = Math.min(340 * size, stageW - columnLeft - 30);
 
@@ -252,8 +254,8 @@ export function PlayHud({
             <div className="leading-[1.5]">
               {TALLY_ORDER.map((tns) => (
                 <div key={tns} className="flex justify-between">
-                  <span className="font-semibold" style={{ color: A3_JUDGMENT[tns]?.color }}>
-                    {A3_JUDGMENT[tns]?.label}
+                  <span className="font-semibold" style={{ color: judgments[tns]?.color }}>
+                    {judgments[tns]?.label}
                   </span>
                   <span className="font-bold">{t.counts[tns] ?? 0}</span>
                 </div>

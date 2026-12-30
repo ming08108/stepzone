@@ -12,6 +12,7 @@
  */
 
 import {
+  BAD_STEP_WORDS,
   BG_MODES,
   DEFAULT_PLAY_OPTIONS,
   HUD_DENSITIES,
@@ -148,6 +149,7 @@ function sanitizeSettings(v: unknown): { settings: Settings; migrated: boolean }
       noteSkin: pick(p.noteSkin, NOTE_SKINS, d.noteSkin),
       hudDensity: pick(p.hudDensity, HUD_DENSITIES, d.hudDensity),
       stepPad: bool(p.stepPad, d.stepPad),
+      badStepWord: pick(p.badStepWord, BAD_STEP_WORDS, d.badStepWord),
       dancerModel: pick(p.dancerModel, DANCER_MODEL_IDS, d.dancerModel),
       uiSize: pick(p.uiSize, UI_SIZES, d.uiSize),
     },

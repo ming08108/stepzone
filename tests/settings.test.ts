@@ -87,6 +87,7 @@ describe('loadSettings validates persisted JSON (review #13)', () => {
         turn: 'spin',
         bgMode: 'strobe',
         noteSkin: 7,
+        badStepWord: 'ouch',
       }),
     );
     const s = loadSettings();
@@ -94,6 +95,7 @@ describe('loadSettings validates persisted JSON (review #13)', () => {
     expect(s.turn).toBe(DEFAULT_SETTINGS.turn);
     expect(s.bgMode).toBe(DEFAULT_SETTINGS.bgMode);
     expect(s.noteSkin).toBe(DEFAULT_SETTINGS.noteSkin);
+    expect(s.badStepWord).toBe('aww');
   });
 
   it('clamps out-of-range numbers at load time', () => {
@@ -170,6 +172,7 @@ describe('loadSettings validates persisted JSON (review #13)', () => {
         reverse: true,
         bgMode: 'off',
         noteSkin: 'arcade',
+        badStepWord: 'boo',
       }),
     );
     const s = loadSettings();
@@ -180,6 +183,7 @@ describe('loadSettings validates persisted JSON (review #13)', () => {
     expect(s.reverse).toBe(true);
     expect(s.bgMode).toBe('off');
     expect(s.noteSkin).toBe('arcade');
+    expect(s.badStepWord).toBe('boo');
   });
 });
 

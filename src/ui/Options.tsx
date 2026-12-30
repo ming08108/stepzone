@@ -7,7 +7,14 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { loadOffsetLog, offsetsRelativeTo, offsetSuggestion } from '../app/offsetLog';
 import { UI_SIZES } from '../app/settings';
 import { dayKey, loadStats } from '../app/stats';
-import { BG_MODES, HUD_DENSITIES, NOTE_SKINS, SCROLL_MODES, TURNS } from '../game/playOptions';
+import {
+  BAD_STEP_WORDS,
+  BG_MODES,
+  HUD_DENSITIES,
+  NOTE_SKINS,
+  SCROLL_MODES,
+  TURNS,
+} from '../game/playOptions';
 import { getIdentity, setPlayerName } from '../net/identity';
 import { HoldNoteScore } from '../notes/noteTypes';
 import { DANCER_MODELS } from '../render/dancerModels';
@@ -188,6 +195,17 @@ function GameplayPane() {
             ['off', 'Off'],
           ]}
           onChange={(v) => update({ stepPad: v === 'on' })}
+        />
+      </Row>
+      <Row
+        label="Bad step word"
+        help="What the game says when your timing is way off. DDR A3 skin only."
+      >
+        <Choice
+          label="Bad step word"
+          value={settings.badStepWord}
+          options={choices(BAD_STEP_WORDS)}
+          onChange={(badStepWord) => update({ badStepWord })}
         />
       </Row>
     </Group>

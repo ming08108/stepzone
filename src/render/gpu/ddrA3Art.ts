@@ -37,6 +37,7 @@
  *   bottom-left under the field, like A3's P1 ScoreFrame.
  */
 
+import type { BadStepWord } from '../../game/playOptions';
 import { NoteType, TapNoteScore } from '../../notes/noteTypes';
 import type { JudgmentStyle } from '../types';
 import { OUTLINE_INK, roundFont } from './text';
@@ -48,15 +49,20 @@ export const GOLD_MID = '#c9a227';
 export const GOLD_DARK = '#6e5310';
 
 // DDR A3 judgment tiers (Title Case, per the Judgment 1x5 sprite). W5 has no
-// A3 window — it gets the legacy DDR "Boo"; a stepped-on mine reads as N.G.
-export const A3_JUDGMENT: Record<number, JudgmentStyle> = {
+// A3 window, so its word is the player's pick (Settings, Bad step word): "Aww"
+// or the legacy DDR "Boo". A stepped-on mine reads as N.G.
+const a3Judgment = (badStep: string): Record<number, JudgmentStyle> => ({
   [TapNoteScore.W1]: { label: 'Marvelous!!!', color: '#f2f2f6' },
   [TapNoteScore.W2]: { label: 'Perfect!!', color: '#ffd500' },
   [TapNoteScore.W3]: { label: 'Great!', color: '#1fb92c' },
   [TapNoteScore.W4]: { label: 'Good', color: '#2f7bff' },
-  [TapNoteScore.W5]: { label: 'Boo', color: '#a24dff' },
+  [TapNoteScore.W5]: { label: badStep, color: '#a24dff' },
   [TapNoteScore.Miss]: { label: 'Miss...', color: '#e01818' },
   [TapNoteScore.HitMine]: { label: 'N.G.', color: '#e01818' },
+});
+export const A3_JUDGMENT: Record<BadStepWord, Record<number, JudgmentStyle>> = {
+  aww: a3Judgment('Aww'),
+  boo: a3Judgment('Boo'),
 };
 
 // Judgment text: core gradient [top, bottom] and outer glow per tier.
